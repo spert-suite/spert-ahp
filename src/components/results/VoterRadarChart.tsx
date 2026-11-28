@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import type { StructuredItem } from '../../types/ahp';
 import type { ProfileInfo } from '../../hooks/useProfiles';
+import { voterLabel } from './voterLabel';
 
 const VOTER_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6'];
 
@@ -20,19 +21,18 @@ interface VoterRadarChartProps {
   criteria: StructuredItem[];
   individualPriorities: Record<string, number[]>;
   profileMap: Record<string, ProfileInfo>;
+  /** The person viewing the Results tab, whose own entry reads "You" when they have no display name. */
+  currentUserId: string;
 }
 
-export default function VoterRadarChart({ criteria, individualPriorities, profileMap }: VoterRadarChartProps) {
+export default function VoterRadarChart({ criteria, individualPriorities, profileMap, currentUserId }: VoterRadarChartProps) {
   if (!criteria || !individualPriorities) return null;
 
   const voterIds = Object.keys(individualPriorities);
   if (voterIds.length === 0) return null;
 
-  const displayNameFor = (userId: string): string => {
-    const name = profileMap[userId]?.displayName?.trim();
-    if (name) return name;
-    return userId.slice(0, 8) + '…';
-  };
+  const displayNameFor = (userId: string): string =>
+    voterLabel(userId, profileMap[userId]?.displayName, currentUserId);
 
   const data = criteria.map((crit, i) => {
     const point: Record<string, string | number> = { criterion: crit.label };

@@ -11,6 +11,7 @@ import VoterBreakdownCard from './VoterBreakdownCard';
 import VoterRadarChart from './VoterRadarChart';
 import { useSensitivity } from '../../hooks/useSensitivity';
 import { useProfiles } from '../../hooks/useProfiles';
+import { useStorage } from '../../contexts/StorageContext';
 import type { UseAHPReturn } from '../../types/ahp';
 
 interface ResultsPanelProps {
@@ -20,6 +21,7 @@ interface ResultsPanelProps {
 
 export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
   const [activeCriterion, setActiveCriterion] = useState<number | null>(null);
+  const { mode } = useStorage();
   const synthesis = ahpState.synthesis;
   const structure = ahpState.structure;
 
@@ -36,6 +38,9 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
   const visibility = ahpState.model?.resultsVisibility ?? { showAggregatedToVoters: false, showOwnRankingsToVoters: true };
   const canSeeAggregated = isOwner || visibility.showAggregatedToVoters;
   const canSeeOwnRankings = isOwner || visibility.showOwnRankingsToVoters;
+  // v0.21.2: in cloud storage only the owner may write a synthesis (firestore.rules), so only the owner sees Run
+  // Synthesis. Local storage is unchanged, whatever its collaborator list holds: the same gate as Manage's Export.
+  const canRunSynthesis = mode !== 'cloud' || isOwner;
 
   // Voter IDs for profile fetching
   const voterIds = useMemo(
@@ -52,13 +57,17 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
     return (
       <div className="space-y-4">
         <p className="text-gray-500 dark:text-gray-400">No synthesis results yet.</p>
-        <button
-          onClick={() => ahpState.runSynthesis()}
-          disabled={ahpState.loading}
-          className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-50"
-        >
-          {ahpState.loading ? 'Computing...' : 'Run Synthesis'}
-        </button>
+        {canRunSynthesis ? (
+          <button
+            onClick={() => ahpState.runSynthesis()}
+            disabled={ahpState.loading}
+            className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-50"
+          >
+            {ahpState.loading ? 'Computing...' : 'Run Synthesis'}
+          </button>
+        ) : (
+          <p className="text-gray-500 dark:text-gray-400">The owner of this decision runs the synthesis.</p>
+        )}
         {ahpState.error && (
           <p className="text-sm text-red-600 dark:text-red-400">{ahpState.error}</p>
         )}
@@ -161,6 +170,7 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
               criteria={structure?.criteria ?? []}
               individualPriorities={individualPriorities}
               profileMap={profileMap}
+              currentUserId={userId}
             />
           )}
         </>
@@ -182,6 +192,7 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
               <VoterBreakdownCard
                 key={voterId}
                 userId={voterId}
+                currentUserId={userId}
                 profile={profileMap[voterId]}
                 factorWeights={individualPriorities[voterId]}
                 alternativeScores={individualAltScores[voterId]}

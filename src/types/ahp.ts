@@ -173,11 +173,6 @@ export interface AIJResult {
   pairCoverageDiagnostic: PairCoverageDiagnostic;
 }
 
-export interface AIPResult {
-  consensusWeights: number[];
-  individualWeights: Record<string, number[]>;
-}
-
 export interface DisagreementItem {
   mean: number;
   sd: number;

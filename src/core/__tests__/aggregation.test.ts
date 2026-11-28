@@ -2,18 +2,15 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
   aggregateIJ,
-  aggregateIP,
   kendallW,
   computeDisagreement,
   cosineSimilarity,
   computeSynthesisConfidenceLevel,
 } from '../math/aggregation';
 import { ERROR_CODES, DISAGREEMENT_PRESETS } from '../models/constants';
-import { llsmWeights } from '../math/matrix';
-import { principalEigenvector } from '../math/eigenvector';
 
 // ─── aggregateIJ ─────────────────────────────────────────────────────
 
@@ -82,80 +79,6 @@ describe('aggregateIJ', () => {
     const allComp = [{ userId: 'A', comparisons: { '0,1': 3 } }];
     const noVoting = [{ userId: 'A', isVoting: false }];
     expect(() => aggregateIJ(allComp, null, noVoting, 2, 4)).toThrow();
-  });
-});
-
-// ─── aggregateIP ─────────────────────────────────────────────────────
-
-describe('aggregateIP', () => {
-  it('single voter: consensus === llsmWeights output', () => {
-    const comp = { '0,1': 2, '0,2': 4, '1,2': 2 };
-    const members = [{ userId: 'A', isVoting: true }];
-    const result = aggregateIP(
-      [{ userId: 'A', comparisons: comp }],
-      null,
-      members,
-      3,
-    );
-    const { weights: expected } = llsmWeights(3, comp);
-    for (let i = 0; i < 3; i++) {
-      expect(result.consensusWeights[i]).toBeCloseTo(expected[i]!, 8);
-    }
-    expect(result.consensusWeights.reduce((a, b) => a + b, 0)).toBe(1.0);
-  });
-
-  it('uses llsmWeights NOT principalEigenvector for incomplete matrix', async () => {
-    // Star-only comparisons (tier 1, incomplete) — principalEigenvector requires
-    // a full matrix; llsmWeights handles incomplete graphs via RAS.
-    const comp = { '0,1': 3, '0,2': 5 }; // missing pair 1,2
-    const members = [{ userId: 'A', isVoting: true }];
-    const result = aggregateIP(
-      [{ userId: 'A', comparisons: comp }],
-      null,
-      members,
-      3,
-    );
-
-    // Must match llsmWeights output exactly
-    const { weights: llsmResult } = llsmWeights(3, comp);
-    for (let i = 0; i < 3; i++) {
-      expect(result.consensusWeights[i]).toBeCloseTo(llsmResult[i]!, 8);
-    }
-
-    // Must NOT match principalEigenvector on a matrix where missing=1.0
-    // (buildMatrix defaults missing keys to 1.0, giving different weights)
-    const { buildMatrix } = await import('../math/matrix');
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const fullMatrix = buildMatrix(3, { '0,1': 3, '0,2': 5 }); // 1,2 defaults to 1.0
-    warnSpy.mockRestore();
-    const eigResult = principalEigenvector(fullMatrix);
-
-    // At least one weight must differ (proving llsmWeights was used, not eigenvector)
-    const allMatch = eigResult.every((v: number, i: number) =>
-      Math.abs(v - result.consensusWeights[i]!) < 1e-6
-    );
-    expect(allMatch).toBe(false);
-  });
-
-  it('two voters identical comparisons → same weights', () => {
-    const comp = { '0,1': 3, '0,2': 5, '1,2': 7 };
-    const members = [
-      { userId: 'A', isVoting: true },
-      { userId: 'B', isVoting: true },
-    ];
-    const result = aggregateIP(
-      [
-        { userId: 'A', comparisons: comp },
-        { userId: 'B', comparisons: comp },
-      ],
-      null,
-      members,
-      3,
-    );
-    const { weights: expected } = llsmWeights(3, comp);
-    for (let i = 0; i < 3; i++) {
-      expect(result.consensusWeights[i]).toBeCloseTo(expected[i]!, 8);
-    }
   });
 });
 

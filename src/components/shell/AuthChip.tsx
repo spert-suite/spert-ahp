@@ -6,7 +6,7 @@ import { useAuth, getFirstName } from '../../contexts/AuthContext';
 import { useStorage } from '../../contexts/StorageContext';
 
 interface AuthChipProps {
-  /** Opens the Cloud Storage modal. All three chip states (signed-out,
+  /** Opens the Settings page. All three chip states (signed-out,
    *  signed-in + local, signed-in + cloud) call this on click. */
   onOpenSettings: () => void;
 }
@@ -34,7 +34,7 @@ export default function AuthChip({ onOpenSettings }: AuthChipProps) {
   if (!firebaseAvailable) return null;
   if (loading) return null;
 
-  // Signed in + cloud: avatar + name | cloud icon → opens Cloud Storage modal
+  // Signed in + cloud: avatar + name | cloud icon → opens the Settings page
   if (user && mode === 'cloud') {
     const firstName = getFirstName(user);
     const initial = (firstName[0] ?? '?').toUpperCase();
@@ -64,7 +64,7 @@ export default function AuthChip({ onOpenSettings }: AuthChipProps) {
     );
   }
 
-  // Signed in + local: avatar + name | lock icon → opens Cloud Storage modal
+  // Signed in + local: avatar + name | lock icon → opens the Settings page
   if (user && mode === 'local') {
     const firstName = getFirstName(user);
     const initial = (firstName[0] ?? '?').toUpperCase();
