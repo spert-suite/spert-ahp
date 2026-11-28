@@ -5,10 +5,13 @@
 import { useState } from 'react';
 import PriorityChart from './PriorityChart';
 import type { ProfileInfo } from '../../hooks/useProfiles';
+import { voterLabel } from './voterLabel';
 import type { ConsistencyResult, StructuredItem } from '../../types/ahp';
 
 interface VoterBreakdownCardProps {
   userId: string;
+  /** The person viewing the Results tab, whose own card reads "You" when they have no display name. */
+  currentUserId: string;
   profile: ProfileInfo | undefined;
   factorWeights: number[] | undefined;
   alternativeScores: number[] | undefined;
@@ -20,6 +23,7 @@ interface VoterBreakdownCardProps {
 
 export default function VoterBreakdownCard({
   userId,
+  currentUserId,
   profile,
   factorWeights,
   alternativeScores,
@@ -29,7 +33,7 @@ export default function VoterBreakdownCard({
   alternativeItems,
 }: VoterBreakdownCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const displayName = profile?.displayName || `${userId.slice(0, 8)}…`;
+  const displayName = voterLabel(userId, profile?.displayName, currentUserId);
 
   // Build a set of criterion IDs that used the uniform fallback, and map to labels
   const incompleteSet = new Set(incompleteCriteria);

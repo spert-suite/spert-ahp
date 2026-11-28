@@ -285,18 +285,21 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened }: D
                     </div>
                   </div>
                 </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleDelete(m.modelId, m.title);
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  title="Delete decision"
-                  aria-label={`Delete decision: ${displayTitle}`}
-                  className="absolute top-3 right-3 rounded p-1 text-gray-300 hover:bg-red-50 hover:text-red-500 dark:text-gray-600 dark:hover:bg-red-950 dark:hover:text-red-400"
-                >
-                  <TrashIcon />
-                </button>
+                {/* v0.21.2: in cloud storage only the owner may delete (firestore.rules); local tiles are always 'owner'. */}
+                {(mode !== 'cloud' || m.role === 'owner') && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDelete(m.modelId, m.title);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    title="Delete decision"
+                    aria-label={`Delete decision: ${displayTitle}`}
+                    className="absolute top-3 right-3 rounded p-1 text-gray-300 hover:bg-red-50 hover:text-red-500 dark:text-gray-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+                  >
+                    <TrashIcon />
+                  </button>
+                )}
               </div>
             );
           })}

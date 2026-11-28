@@ -14,7 +14,7 @@ import { synthesize } from '../core/math/synthesis';
 import { llsmWeights, buildMatrix, comparisonsWithin } from '../core/math/matrix';
 import { principalEigenvector } from '../core/math/eigenvector';
 import { hashObject } from './hashObject';
-import { MAX_COMPARISON_ITEMS, exceedsComparisonLimit } from '../core/models/constants';
+import { MAX_COMPARISON_ITEMS, ERROR_CODES, exceedsComparisonLimit } from '../core/models/constants';
 import type {
   ComparisonMap,
   ConcordanceInterpretation,
@@ -23,9 +23,36 @@ import type {
   PairCoverageDiagnostic,
   StorageAdapter,
   StructureDoc,
+  StructuredItem,
   SynthesisBundle,
   VotingMember,
 } from '../types/ahp';
+
+/**
+ * `aggregateIJ` for one layer, with its unanswered-pair error in plain words (v0.21.2, FRAME26 follow-up A3; William's
+ * words W3a and W3b, 2026-11-28). The maths names a pair by its matrix indices ("No voters have comparison for pair
+ * 0,1"), which is what its tests and logs read; the Results tab shows the message, so here the pair becomes the two
+ * items' own labels, and, for alternatives, the factor they were being compared for.
+ */
+function aggregateLayer(
+  args: Parameters<typeof aggregateIJ>,
+  items: StructuredItem[],
+  factor: StructuredItem | null,
+): ReturnType<typeof aggregateIJ> {
+  try {
+    return aggregateIJ(...args);
+  } catch (err) {
+    const coded = err as Error & { code?: string; pair?: [number, number] };
+    if (coded.code !== ERROR_CODES.INSUFFICIENT_OVERLAP || !coded.pair) throw err;
+    const [i, j] = coded.pair;
+    const forFactor = factor ? ` for "${factor.label}"` : '';
+    throw new Error(
+      `Synthesis can't run yet: no one has compared "${items[i]!.label}" with "${items[j]!.label}"${forFactor}. ` +
+        'Compare them on the Compare tab, then click Run Synthesis again.',
+      { cause: err },
+    );
+  }
+}
 
 export interface ComputeSynthesisInputs {
   modelId: string;
@@ -107,12 +134,10 @@ export async function computeSynthesis(
   }
 
   // ── Aggregate criteria ──────────────────────────────────────────
-  const { consensusComparisons: critConsensus, pairCoveragePercent } = aggregateIJ(
-    allCriteriaComparisons,
+  const { consensusComparisons: critConsensus, pairCoveragePercent } = aggregateLayer(
+    [allCriteriaComparisons, null, votingMembers, n, completionTier],
+    structure.criteria,
     null,
-    votingMembers,
-    n,
-    completionTier,
   );
 
   const criteriaWeights = weightsFor(n, completionTier, critConsensus);
@@ -127,12 +152,10 @@ export async function computeSynthesis(
     const criterion = structure.criteria[k]!;
     const altComps = allAlternativeComparisons[criterion.id] ?? [];
 
-    const { consensusComparisons: altConsensus } = aggregateIJ(
-      altComps,
-      null,
-      votingMembers,
-      numAlts,
-      completionTier,
+    const { consensusComparisons: altConsensus } = aggregateLayer(
+      [altComps, null, votingMembers, numAlts, completionTier],
+      structure.alternatives,
+      criterion,
     );
 
     const altWeights = weightsFor(numAlts, completionTier, altConsensus);

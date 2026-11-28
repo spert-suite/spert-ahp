@@ -25,7 +25,7 @@ interface StorageSectionProps {
 }
 
 /**
- * Storage section of the Cloud Storage modal. Follows the suite-standard
+ * Storage section of the Settings page. Follows the suite-standard
  * pattern: both radios always visible, Cloud disabled when not signed in,
  * blue branded sign-in buttons when signed out, suite-standard identity card
  * when signed in. Migration state machine and error handling are unchanged.

@@ -146,19 +146,22 @@ export default function ManagePanel({ ahpState }: ManagePanelProps) {
         </div>
       )}
 
-      <div className="border border-red-200 dark:border-red-800 rounded-lg p-4">
-        <h3 className="text-sm font-medium text-red-700 dark:text-red-400 mb-3">Danger Zone</h3>
-        <button
-          onClick={() => {
-            if (window.confirm('Delete this decision? This cannot be undone.')) {
-              ahpState.deleteModel();
-            }
-          }}
-          className="px-4 py-2 bg-red-600 text-white text-sm rounded-md hover:bg-red-700"
-        >
-          Delete Decision
-        </button>
-      </div>
+      {/* v0.21.2: in cloud storage only the owner may delete (firestore.rules), so only the owner sees the Danger Zone. */}
+      {(mode !== 'cloud' || isOwner) && (
+        <div className="border border-red-200 dark:border-red-800 rounded-lg p-4">
+          <h3 className="text-sm font-medium text-red-700 dark:text-red-400 mb-3">Danger Zone</h3>
+          <button
+            onClick={() => {
+              if (window.confirm('Delete this decision? This cannot be undone.')) {
+                ahpState.deleteModel();
+              }
+            }}
+            className="px-4 py-2 bg-red-600 text-white text-sm rounded-md hover:bg-red-700"
+          >
+            Delete Decision
+          </button>
+        </div>
+      )}
     </div>
   );
 }

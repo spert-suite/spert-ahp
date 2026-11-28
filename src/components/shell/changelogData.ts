@@ -13,6 +13,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.21.2',
+    date: '2026-11-28',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'Run Synthesis, Delete Decision and a tile\'s delete button show only to the owner in cloud storage. Collaborators saw them, but only the owner can run a synthesis or delete a decision, so the attempt failed. A collaborator\'s attempt to run a synthesis also marked the decision out of date. A collaborator now reads "The owner of this decision runs the synthesis." Local storage is unchanged.',
+          'The synthesis confidence badge is a button. Click or tap it, or press Enter or Space, to show or hide its breakdown, and press Escape to hide it. Pointing at it still shows it.',
+          'Plain words: with fewer than two voters, Disagreement Analysis now says it needs at least two voters and where the owner adds them; it no longer mentions "Phase 1".',
+          'Plain words: a synthesis stopped by an unanswered pair now names the two items and says where to answer it, instead of "No voters have comparison for pair 0,1".',
+          'Plain words: your own Individual Voter Rankings card reads "You" instead of a shortened internal id.',
+        ],
+      },
+      {
+        title: 'Internal — code and tests',
+        items: [
+          'Removed unused code: `VOTER_SOFT_LIMIT`, `VOTER_HARD_LIMIT`, `aggregateIP` and its type `AIPResult`, with `aggregateIP`\'s three tests. `pairCoverageDiagnostic` stays: every saved synthesis holds it.',
+          'Comments in `AuthChip.tsx` and `StorageSection.tsx` now say the chip opens the Settings page, not a Cloud Storage modal.',
+          'New tests: the three owner-only controls for owner, editor and viewer in cloud storage, and in local storage; the badge as a button; the new messages; and the sensitivity chart\'s 0–100% axis, which until now no test held. Each was seen to fail with its change removed. Tests: 63 files and 609 tests before, 70 and 634 after.',
+        ],
+      },
+      {
+        title: 'Notes',
+        items: [
+          'No dependency, Firestore or legal-document change. Exports carry the app version, now 0.21.2.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.21.1',
     date: '2026-11-28',
     sections: [

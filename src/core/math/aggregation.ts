@@ -8,14 +8,13 @@ import {
   SYNTHESIS_CONFIDENCE,
   ERROR_CODES,
 } from '../models/constants';
-import { selectComparisonsForTier, llsmWeights } from './matrix';
+import { selectComparisonsForTier } from './matrix';
 import type {
   ComparisonMap,
   CompletionTier,
   VoterComparisons,
   VotingMember,
   AIJResult,
-  AIPResult,
   DisagreementThresholds,
   DisagreementResult,
   DisagreementBand,
@@ -25,6 +24,8 @@ import type {
 
 interface CodedError extends Error {
   code?: string;
+  /** INSUFFICIENT_OVERLAP only: the matrix pair [i, j] (i < j) that no voter answered (v0.21.2). */
+  pair?: [number, number];
 }
 
 export function aggregateIJ(
@@ -51,7 +52,8 @@ export function aggregateIJ(
   const consensusComparisons: ComparisonMap = {};
   let coveredCount = 0;
 
-  for (const key of requiredKeys) {
+  for (let p = 0; p < requiredKeys.length; p++) {
+    const key = requiredKeys[p]!;
     const voterValues: number[] = [];
     const voterWts: number[] = [];
 
@@ -65,6 +67,7 @@ export function aggregateIJ(
     if (voterValues.length === 0) {
       const err: CodedError = new Error(`No voters have comparison for pair ${key}`);
       err.code = ERROR_CODES.INSUFFICIENT_OVERLAP;
+      err.pair = [requiredPairs[p]![0], requiredPairs[p]![1]];
       throw err;
     }
 
@@ -88,54 +91,6 @@ export function aggregateIJ(
   }
 
   return { consensusComparisons, pairCoveragePercent, pairCoverageDiagnostic };
-}
-
-export function aggregateIP(
-  allComparisons: VoterComparisons[],
-  voterWeights: Record<string, number> | null,
-  votingMembers: VotingMember[],
-  n: number,
-): AIPResult {
-  const votingIds = new Set(votingMembers.filter((m) => m.isVoting).map((m) => m.userId));
-  const voterData = allComparisons.filter((c) => votingIds.has(c.userId));
-
-  if (voterData.length === 0) {
-    const err: CodedError = new Error('No voting members with comparisons');
-    err.code = ERROR_CODES.EMPTY_VOTER_SET;
-    throw err;
-  }
-
-  const weights = normalizeWeights(voterData.map((d) => d.userId), voterWeights);
-
-  const individualWeights: Record<string, number[]> = {};
-  const vectors: number[][] = [];
-
-  for (const voter of voterData) {
-    const { weights: w } = llsmWeights(n, voter.comparisons);
-    individualWeights[voter.userId] = w;
-    vectors.push(w);
-  }
-
-  const consensusWeights = new Array<number>(n).fill(0);
-  for (let v = 0; v < vectors.length; v++) {
-    for (let i = 0; i < n; i++) {
-      consensusWeights[i]! += weights[v]! * vectors[v]![i]!;
-    }
-  }
-
-  let sum = 0;
-  for (let i = 0; i < n; i++) sum += consensusWeights[i]!;
-  for (let i = 0; i < n; i++) consensusWeights[i]! /= sum;
-
-  for (let i = 0; i < n; i++) {
-    consensusWeights[i] = Math.max(consensusWeights[i]!, EPSILON);
-  }
-
-  let partialSum = 0;
-  for (let i = 0; i < n - 1; i++) partialSum += consensusWeights[i]!;
-  consensusWeights[n - 1] = 1.0 - partialSum;
-
-  return { consensusWeights, individualWeights };
 }
 
 export function kendallW(priorityVectors: number[][]): number {

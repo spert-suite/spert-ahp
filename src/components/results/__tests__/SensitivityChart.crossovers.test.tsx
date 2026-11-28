@@ -106,4 +106,27 @@ describe('the sensitivity chart marks each crossover', () => {
     const { container } = renderChart(THREE.weights, THREE.priorities, ['A', 'B', 'C']);
     expect(container.querySelectorAll('.recharts-line-curve')).toHaveLength(3);
   });
+
+  // v0.21.2 (FRAME26 follow-up A6; mutation 5 of v0.21.1, which no test killed). The axis is the factor's whole weight
+  // range, 0% to 100%, because of `domain={[0, 1]}`. The app's sweep always runs from 0 to 1, so without the domain
+  // recharts would fit the same range to the data, and no test using a real sweep can tell the two apart (measured
+  // 2026-11-28: the marker sits at 236.67 px either way). Given only part of the range, 0.2 to 0.8, the domain keeps the
+  // axis at 0 to 1 and the marker for 1/3 stays a third of the way along it; without it the axis shrinks to the data
+  // and the marker moves to 278.33 px.
+  it('T6: the axis runs from 0% to 100% even when the data cover only part of it', () => {
+    const sweep = sensitivitySweep(OFF_GRID.weights, OFF_GRID.priorities, 0).slice(20, 81);
+    expect(sweep[0]!.t).toBeCloseTo(0.2, 12);
+    expect(sweep[sweep.length - 1]!.t).toBeCloseTo(0.8, 12);
+    const crossovers = findCrossovers(OFF_GRID.weights, OFF_GRID.priorities, 0);
+    const { container } = render(
+      <SensitivityChart sweep={sweep} crossovers={crossovers} alternatives={items(['A', 'B'])} criterionName="Cost" />,
+    );
+    const axisLine = container.querySelector('.recharts-xAxis .recharts-cartesian-axis-line');
+    expect(axisLine).not.toBeNull();
+    const left = Number(axisLine!.getAttribute('x'));
+    const width = Number(axisLine!.getAttribute('width'));
+    const [dot] = markers(container);
+    expect(dot).toBeDefined();
+    expect(Math.abs(Number(dot!.getAttribute('cx')) - (left + width / 3))).toBeLessThan(0.5);
+  });
 });

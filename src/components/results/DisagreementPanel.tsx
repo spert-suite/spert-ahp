@@ -22,8 +22,8 @@ export default function DisagreementPanel({ synthesis }: DisagreementPanelProps)
       <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
         <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Disagreement Analysis</h3>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Disagreement analysis requires multiple voters. In Phase 1 (single-user mode),
-          this section will populate when multi-user collaboration is enabled in Phase 2.
+          Disagreement analysis needs at least two voters. In cloud storage, the owner can add voters from the
+          Manage tab's Sharing section.
         </p>
       </div>
     );
