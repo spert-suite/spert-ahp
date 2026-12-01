@@ -8,7 +8,6 @@ import { clearLocalConsent } from './consent';
 import { runSignOutCleanup } from './signOutCleanupRegistry';
 import { bumpSynthesisGeneration } from './synthesisGeneration';
 import { HAS_UPLOADED_KEY } from '../storage/migration';
-import { INVITE_SESSION_KEY } from './captureInviteTokenFromUrl';
 
 const ATTRIBUTION_KEY = 'ahp/exportAttribution';
 
@@ -32,9 +31,11 @@ const MODEL_INDEX_KEY = 'ahp/modelIndex';
 //     (v0.18.46). Defined in lib/appNotices.ts.
 // All other ahp/* keys ARE cleared (consent, attribution, migration
 // flag) — see v0.12.2 audit F5; the ahp/* keys listed above are the
-// deliberate exceptions. The sessionStorage invite token is also
-// cleared so the next user on the same tab does not inherit a stale
-// pre_auth landing state (v0.15.0 audit finding #5).
+// deliberate exceptions. The sessionStorage invite token is NOT cleared
+// here since v0.21.3 (WI-3 ruling R12): v0.15.0 (audit finding #5) put it
+// here, but this function also runs on the startup null auth event of
+// every signed-out load and deleted the token an invite link had just
+// captured. AuthContext's handleSignOut clears it on a real sign-out.
 
 /**
  * Clear all local project data (model index + all per-model keys).
@@ -70,11 +71,9 @@ export async function performSignOutWithCleanup(): Promise<void> {
   clearLocalConsent();
   localStorage.removeItem(ATTRIBUTION_KEY);
   localStorage.removeItem(HAS_UPLOADED_KEY);
-  try {
-    sessionStorage.removeItem(INVITE_SESSION_KEY);
-  } catch {
-    // sessionStorage unavailable — non-fatal.
-  }
+  // The pending invite token is NOT dropped here (v0.21.3, WI-3 ruling R12). This function also runs on the startup
+  // onAuthStateChanged(null) of every signed-out page load, which deleted the token an invite link had captured a few
+  // milliseconds earlier, before the invitee could sign in. AuthContext's handleSignOut drops it on a real sign-out.
   // E2a: read mode BEFORE runSignOutCleanup(), which resets it to 'local'
   // via the StorageContext registry callback.
   const storageMode = localStorage.getItem(STORAGE_MODE_KEY);

@@ -105,13 +105,18 @@ describe('performSignOutWithCleanup', () => {
     }
   });
 
-  it('clears the sessionStorage invite token (v0.15.0 finding #5)', async () => {
+  // v0.21.3 (WI-3 ruling R12): the v0.15.0 test "clears the sessionStorage invite token (finding #5)" MOVED to
+  // AuthContext.test.tsx, as a handleSignOut test. This function also runs on the startup null auth event of every
+  // signed-out load, where clearing the token deleted it moments after an invite link captured it.
+  it('leaves the sessionStorage invite token alone (R12: only handleSignOut drops it)', async () => {
     sessionStorage.setItem('spert:pendingInviteToken', 'test-token-abc');
 
     await performSignOutWithCleanup();
 
-    expect(sessionStorage.getItem('spert:pendingInviteToken')).toBeNull();
+    expect(sessionStorage.getItem('spert:pendingInviteToken')).toBe('test-token-abc');
+    // Control: the same run still signs out, so the cleanup happened.
     expect(signOutSpy).toHaveBeenCalledTimes(1);
+    sessionStorage.clear();
   });
 
   it('invokes firebaseSignOut after registry callbacks complete', async () => {

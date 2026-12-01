@@ -1,5 +1,32 @@
 # SPERT® AHP — Changelog
 
+## v0.21.3 (December 1, 2026)
+
+People who sign in with a Microsoft work or school account can now accept an emailed invitation to a decision. The invitation banner also says what happened when an invitation is not accepted, or was accepted in another SPERT app.
+
+### Fixed
+- **Microsoft sign-ins now accept invitations.** AHP skipped the invitation claim for every account that Firebase reports with an unverified email address. Firebase reports every Microsoft sign-in that way, work and school accounts included, so no Microsoft user could accept an invitation. The server has accepted Microsoft sign-ins since September, and now decides alone.
+- **v0.13.3's account of Microsoft accounts was wrong.** It said Microsoft work and school accounts "are unaffected" and "continue to claim pending invitations on sign-in". They were affected: the check it added stopped every one of them. That entry is left as written.
+- **An invitation link opened while signed out now survives until you sign in.** The sign-out cleanup that also runs when a signed-out page loads removed the invitation, moments after the link had saved it, so the banner and the claim lost track of it. Signing out yourself still clears it.
+
+### Changed
+- **The invitation banner now covers every outcome:**
+  - "Verifying invitation…" while the invitation is checked after sign-in.
+  - "You've been added to …" for this app's decisions, with "Switch to Cloud Storage in Settings to view it" in local storage.
+  - When the invitation was for another SPERT app, it names that app and says to open it there, instead of saying you were added here.
+  - When no pending invitation is found for the address you signed in with, when the invitation was refused, or when no answer comes within 30 seconds, it says so and what to do next, instead of disappearing.
+  - A blank decision name shows as "Untitled".
+  - The banner is green for an accepted invitation and amber for a problem, and screen readers announce each change.
+
+### Internal — code and tests
+- **The claim** moves from `AuthContext.tsx` to `src/lib/claimPendingInvitations.ts`. It reports no rows and refusals as a `spert:invite-claim-settled` event, keeps `spert:models-changed` unchanged for claimed rows, and never throws. Its wording is in `src/lib/claimWording.ts`, apart from `mapInvitationError`.
+- **The invite token** is cleared by `handleSignOut`, no longer by `performSignOutWithCleanup` (v0.15.0's finding #5 moves with it).
+- **New tests:** the claim module, the wording, each banner state, the claim driving the landing hook, and a signed-out landing through the real AuthProvider. Each was seen to fail with its change removed. Changed tests: the 30-second timer (now ends in the timeout message), one sign-in assertion (`claiming`, was `pre_auth`), and v0.15.0's invite-token test, moved to `handleSignOut`. Tests: 70 files and 634 tests before, 74 and 695 after.
+
+### Notes
+- No dependency, Firestore or legal-document change. Exports carry the app version, now 0.21.3.
+- Known and left for a follow-up: a signed-out invitation landing still returns storage to local, which is why the banner says where to find the decision.
+
 ## v0.21.2 (November 28, 2026)
 
 In cloud storage, the buttons for things only a decision's owner can do now show only to the owner. The synthesis confidence badge's breakdown now opens from the keyboard and by touch, and three messages that read like developer notes now use plain words.
