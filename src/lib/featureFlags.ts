@@ -9,7 +9,9 @@
  *   Off → SharingSection renders the legacy single-email-input UI and
  *         AuthContext does not call claimPendingInvitations.
  *   On  → SharingSection renders the bulk textarea + pending-invite list,
- *         and AuthContext fires claimPendingInvitations on every auth
- *         resolution.
+ *         and AuthContext fires claimPendingInvitations on every signed-in
+ *         auth resolution, for every provider. Until v0.21.3 it skipped
+ *         any account Firebase marked unverified, which is every Microsoft
+ *         sign-in, work and school accounts included (WI-3).
  */
 export const INVITATIONS_ENABLED = true;

@@ -8,6 +8,19 @@ export const INVITE_SESSION_KEY = 'spert:pendingInviteToken';
 export const INVITE_QUERY_PARAM = 'invite';
 
 /**
+ * Drops the pending invite token. Called on user-initiated sign-out (AuthContext's handleSignOut, WI-3 ruling R12) so
+ * the next person on this tab inherits no invitation. Never from performSignOutWithCleanup: that also runs on the
+ * startup null auth event of every signed-out load, which is exactly when an invitee has just landed.
+ */
+export function clearPendingInviteToken(): void {
+  try {
+    sessionStorage.removeItem(INVITE_SESSION_KEY);
+  } catch {
+    // sessionStorage unavailable (private or embedded contexts) — nothing to clear.
+  }
+}
+
+/**
  * Captures the ?invite=<token> URL param if present, persists it to
  * sessionStorage (so it survives an OAuth popup round-trip), and
  * strips the param from the address bar so reloads don't replay the

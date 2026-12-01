@@ -19,9 +19,9 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, isFirebaseAvailable } from '../lib/firebase';
-import { callClaimPendingInvitations } from '../lib/callables';
+import { claimPendingInvitationsAndNotify } from '../lib/claimPendingInvitations';
+import { clearPendingInviteToken } from '../lib/captureInviteTokenFromUrl';
 import { writeSpertahpProfile, writeSpertsuiteProfile } from '../lib/profileWrites';
-import { INVITATIONS_ENABLED } from '../lib/featureFlags';
 import {
   TOS_VERSION,
   APP_ID,
@@ -120,39 +120,9 @@ function writeUserProfile(user: User): void {
   writeSpertsuiteProfile(user);
 }
 
-/**
- * Fire-and-forget call to the claimPendingInvitations Cloud Function.
- * Idempotent — safe on every auth resolution (Branch A and Branch B).
- * On success, dispatches a window-level `spert:models-changed` event so
- * any mounted DashboardPanel re-runs listModels() and the freshly-claimed
- * decision appears immediately. Failures are logged silently — the user
- * can still claim later (or reload).
- *
- * Skips the call entirely when the IdP did not stamp `emailVerified=true`
- * (e.g. Microsoft personal MSA). The Cloud Function would reject with
- * `failed-precondition` anyway since invitations are looked up by email,
- * and that rejection produced a noisy console.error on every page load.
- */
-function claimPendingInvitationsAndNotify(firebaseUser: User): void {
-  if (!INVITATIONS_ENABLED) return;
-  if (!firebaseUser.emailVerified) return;
-  if (!isFirebaseAvailable) return;
-  void callClaimPendingInvitations()
-    .then((res) => {
-      const claimed = res.claimed ?? [];
-      if (claimed.length > 0 && typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('spert:models-changed', { detail: { claimed } }),
-        );
-      }
-    })
-    .catch((err) => {
-      console.error(
-        'claimPendingInvitations failed:',
-        (err as { code?: string }).code ?? 'unknown',
-      );
-    });
-}
+// The invitation claim (claimPendingInvitationsAndNotify) lives in src/lib/claimPendingInvitations.ts since v0.21.3
+// (WI-3): this file must export nothing new, or react-refresh/only-export-components adds a lint problem. It is still
+// called at the three sites below, before setUser; it never throws synchronously.
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -319,7 +289,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPendingProvider(null);
   }, []);
 
+  // User-initiated sign-out (path 1). Since v0.21.3 (WI-3 ruling R12) this, and not performSignOutWithCleanup, drops
+  // the pending invite token, so the next person on this tab inherits no invitation. The shared cleanup also runs on
+  // the startup onAuthStateChanged(null) of every signed-out page load, where removing the token deleted it moments
+  // after an invite link captured it, before the invitee could sign in.
   const handleSignOut = useCallback(async (): Promise<void> => {
+    clearPendingInviteToken();
     await performSignOutWithCleanup();
   }, []);
 

@@ -10,43 +10,103 @@ import {
   captureInviteTokenFromUrl,
   INVITE_SESSION_KEY as SESSION_KEY,
 } from '../lib/captureInviteTokenFromUrl';
+import {
+  INVITE_CLAIM_SETTLED_EVENT,
+  type ClaimedInvitation,
+  type InviteClaimSettledDetail,
+} from '../lib/firebase';
+import { THIS_APP_ID, UNTITLED, appDisplayName } from '../lib/claimWording';
 
 const GRACE_TIMEOUT_MS = 30_000;
 
 export type InvitationLandingState =
   | { kind: 'idle' }
   | { kind: 'pre_auth'; tokenId: string }
-  | { kind: 'claimed'; modelNames: string[] };
+  | { kind: 'claiming'; tokenId: string }
+  | { kind: 'claimed'; modelNames: string[] }
+  | { kind: 'claimed_elsewhere'; apps: string[] }
+  | { kind: 'failed'; settled: InviteClaimSettledDetail | null };
 
-interface ClaimedDetail {
-  appId: string;
-  modelId: string;
-  modelName: string;
+/**
+ * Files a `spert:models-changed` answer. The server claims every SPERT app's pending invitations for the address and
+ * returns them all, so the filter key is the callable's appId (`THIS_APP_ID`, 'spertahp'), never the consent id
+ * ('spert-ahp'). Any row for this app is `claimed`, a blank or missing name showing as "Untitled" (WI-3 ruling R9);
+ * otherwise `claimed_elsewhere`, its apps de-duplicated in claim order. `null` for no rows at all, which is also what
+ * an import's detail-less event gives.
+ */
+export function fileClaimedRows(
+  rows: readonly Partial<ClaimedInvitation>[],
+): Extract<InvitationLandingState, { kind: 'claimed' | 'claimed_elsewhere' }> | null {
+  if (rows.length === 0) return null;
+  const mine = rows.filter((r) => r.appId === THIS_APP_ID);
+  if (mine.length > 0) {
+    return {
+      kind: 'claimed',
+      modelNames: mine.map((r) => (typeof r.modelName === 'string' && r.modelName.trim()) ? r.modelName : UNTITLED),
+    };
+  }
+  return { kind: 'claimed_elsewhere', apps: [...new Set(rows.map((r) => appDisplayName(String(r.appId))))] };
 }
 
 /**
- * Manages the ?invite=tokenId landing flow. Three-state machine matching
- * the Story Map canonical implementation (Lessons 7, 27, 59):
+ * The sign-in edges: `pre_auth` → `claiming` when a user is signed in; `claiming` → `idle` when the user signs out
+ * (WI-3 ruling R2). Anything else stays, so a settlement that arrived while still `pre_auth` is never overwritten.
+ */
+export function authEdge(
+  state: InvitationLandingState,
+  signedIn: boolean,
+): InvitationLandingState | null {
+  if (state.kind === 'pre_auth' && signedIn) return { kind: 'claiming', tokenId: state.tokenId };
+  if (state.kind === 'claiming' && !signedIn) return { kind: 'idle' };
+  return null;
+}
+
+function hasInviteKey(): boolean {
+  try {
+    return sessionStorage.getItem(SESSION_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function consumeInviteKey(): void {
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // sessionStorage unavailable — nothing to consume.
+  }
+}
+
+/**
+ * Manages the ?invite=tokenId landing flow (six states since v0.21.3, WI-3):
  *
- *   idle → pre_auth → claimed       (happy path)
- *           pre_auth → idle         (30s grace timer expires; user never
- *                                    arrived, or signed in with the wrong
- *                                    account, or claim failed silently)
+ *   idle               — nothing to show
+ *   pre_auth           — invite key captured; not signed in yet
+ *   claiming           — signed in; AuthContext has asked the server to claim
+ *   claimed            — rows for this app ("You've been added to …")
+ *   claimed_elsewhere  — rows, none for this app (accepted in another SPERT app)
+ *   failed             — no rows, refused, or no answer within 30 s; `settled` says which (null: the timer)
  *
- *   - Effect 1: capture ?invite= on mount, persist to sessionStorage,
- *     strip URL, and pre-flip storage mode to 'cloud' so the freshly-
- *     claimed model is visible after sign-in.
- *   - Effect 2: rehydrate pre_auth from sessionStorage on remount when
- *     state is idle (handles route changes and React re-mounts).
- *   - Effect 3: spert:models-changed listener with SESSION_KEY gate
- *     (Lesson 27) — without the gate, a normal sign-in by a user with
- *     pending invitations would show a spurious 'claimed' banner.
- *     SESSION_KEY is consumed BEFORE setState (Lesson 59) so a second
- *     event can't re-trigger the banner after dismissal.
- *   - Effect 4: 30s grace timer when pre_auth + user signed in. Catches
- *     "signed in with wrong account" and "claim failed silently"; both
- *     auto-dismiss after 30s rather than stranding the banner.
- *   - dismiss() consumes SESSION_KEY before setState (Lesson 59).
+ * How the answer reaches this hook: AuthContext's onAuthStateChanged fires the claim (lib/claimPendingInvitations.ts)
+ * after the Terms check and BEFORE setUser, and its answer arrives as one of two window events, possibly while this
+ * hook is still `pre_auth`. So the failure gate is the invite key, never the state, and only `pre_auth` moves to
+ * `claiming`, so a settled `failed` is never overwritten by sign-in.
+ *
+ * Every outcome, success included, needs the invite key (Lesson 27, kept by WI-3 ruling R1): a sign-in without the
+ * link sees no banner, and claimed decisions simply appear in the list. Every outcome consumes the key before its
+ * setState (Lesson 59), as do the timer, sign-out during `claiming` (R2) and dismiss().
+ *
+ * The key must survive a signed-out landing. Until v0.21.3 the shared sign-out cleanup removed it on the startup null
+ * auth event of every signed-out load, a few milliseconds after Effect 1 captured it (WI-3 ruling R12).
+ *
+ *   - Effect 1: capture ?invite= on mount, persist to sessionStorage, strip URL, and pre-flip storage mode to 'cloud'
+ *     (Lesson 28 gate: only with no local decisions).
+ *   - Effect 2: rehydrate pre_auth from sessionStorage when idle and signed out (route changes, re-mounts).
+ *   - The sign-in edges (authEdge) are applied during render, not in an effect (WI-3 ruling R14: no new lint warning).
+ *   - Effect 3: `spert:models-changed` → claimed / claimed_elsewhere (fileClaimedRows), key-gated.
+ *   - Effect 4: `spert:invite-claim-settled` → failed, key-gated.
+ *   - Effect 5: the 30 s last resort from `claiming`: failed with the timeout wording. Not the failure channel; every
+ *     answer the server gives settles through Effect 3 or 4.
  *
  * Behind INVITATIONS_ENABLED — short-circuits to 'idle' when off.
  */
@@ -54,9 +114,18 @@ export function useInvitationLanding(): {
   state: InvitationLandingState;
   dismiss: () => void;
 } {
-  const { user, firebaseAvailable } = useAuth();
+  const { user } = useAuth();
   const { adapter, switchMode, isCloudAvailable } = useStorage();
   const [state, setState] = useState<InvitationLandingState>({ kind: 'idle' });
+
+  // The sign-in edges, adjusted during render (React's "storing information from previous renders" pattern): the
+  // condition is false again once the new state is in, so this settles in one extra render. Sign-out during
+  // `claiming` consumes the key (R2), which is idempotent under StrictMode's double render.
+  const edge = INVITATIONS_ENABLED ? authEdge(state, user !== null) : null;
+  if (edge !== null) {
+    if (edge.kind === 'idle') consumeInviteKey();
+    setState(edge);
+  }
 
   // Effect 1 — capture ?invite= on mount; auto-flip storage mode.
   // deps intentionally [] — mount-only landing capture; adapter/switchMode/
@@ -75,6 +144,9 @@ export function useInvitationLanding(): {
     // device already has local projects — silently flipping would orphan
     // the user's local data path. The check is async (adapter capability)
     // and fire-and-forget so it doesn't block the pre_auth transition.
+    //
+    // ⚠️ Known, not fixed here (WI-3 R12(b), a follow-up): on a signed-out load the startup null auth event resets the
+    // mode to 'local' moments later, undoing this flip. The banner's claimed state says so (R13's local-mode hint).
     if (isCloudAvailable) {
       void adapter.hasLocalProjects().then((has) => {
         if (!has) switchMode('cloud');
@@ -103,74 +175,57 @@ export function useInvitationLanding(): {
     }
   }, [state.kind, user]);
 
-  // Effect 3 — listen for claim confirmation from AuthContext.
-  //
-  // SESSION_KEY gate (Lesson 27): only transition to 'claimed' if the user
-  // arrived via an invite link this session. Without this gate, any user
-  // with a non-empty pending-invitation claim payload (e.g. a returning
-  // user whose claim CF resolved cached invitations) would see a spurious
-  // banner — projects should appear silently in that case.
-  //
-  // Consume-before-transition (Lesson 59): removeItem before setState so
-  // a second event firing in the same tick can't re-trigger the banner
-  // after dismissal.
+  // Effect 3 — rows claimed (`spert:models-changed`), gated on the invite key (Lesson 27, R1): without it, a normal
+  // sign-in by a person with pending invitations would show an unexpected banner. useImportState dispatches the same
+  // event with no detail, which files as null and changes nothing. Handlers capture only the stable setter.
   useEffect(() => {
     if (!INVITATIONS_ENABLED) return;
     if (typeof window === 'undefined') return;
     const onChanged = (evt: Event) => {
-      let stored: string | null = null;
-      try {
-        stored = sessionStorage.getItem(SESSION_KEY);
-      } catch {
-        // sessionStorage unavailable — non-fatal.
-      }
-      if (!stored) return;
-      const detail = (evt as CustomEvent<{ claimed?: ClaimedDetail[] }>).detail;
-      const claimed = detail?.claimed ?? [];
-      if (claimed.length === 0) return;
-      const names = claimed.map((c) => c.modelName).filter((n) => n.length > 0);
-      try {
-        sessionStorage.removeItem(SESSION_KEY);
-      } catch {
-        // sessionStorage unavailable — non-fatal.
-      }
-      setState({ kind: 'claimed', modelNames: names });
+      if (!hasInviteKey()) return;
+      const detail = (evt as CustomEvent<{ claimed?: Partial<ClaimedInvitation>[] } | null>).detail;
+      const filing = fileClaimedRows(detail?.claimed ?? []);
+      if (filing === null) return;
+      consumeInviteKey();
+      setState(filing);
     };
     window.addEventListener('spert:models-changed', onChanged);
     return () => window.removeEventListener('spert:models-changed', onChanged);
   }, []);
 
-  // Effect 4 — 30s grace timer. Fires when pre_auth + user is signed in.
-  // Two cases (Lesson 7):
-  //   (a) right account, slow CF cold start: claim resolves in 5–15s;
-  //       Effect 3 fires first; this timer's cleanup clears the timeout.
-  //   (b) wrong account / expired invite / silent failure: claim returns
-  //       empty or never fires; timer auto-dismisses to idle after 30s.
-  // Both consume SESSION_KEY before setState (Lesson 59).
+  // Effect 4 — no rows, or refused (`spert:invite-claim-settled`): gated on the invite KEY, never on the state,
+  // because the claim fires before setUser, so the answer can arrive while this hook is still `pre_auth`.
   useEffect(() => {
     if (!INVITATIONS_ENABLED) return;
-    if (state.kind !== 'pre_auth') return;
-    if (!user) return;
-    if (!firebaseAvailable) return;
+    if (typeof window === 'undefined') return;
+    const onSettled = (evt: Event) => {
+      if (!hasInviteKey()) return;
+      const detail = (evt as CustomEvent<InviteClaimSettledDetail | null>).detail;
+      if (!detail) return;
+      consumeInviteKey();
+      setState({ kind: 'failed', settled: detail });
+    };
+    window.addEventListener(INVITE_CLAIM_SETTLED_EVENT, onSettled);
+    return () => window.removeEventListener(INVITE_CLAIM_SETTLED_EVENT, onSettled);
+  }, []);
+
+  // Effect 5 — the 30-second last resort, from `claiming` (Lesson 7). Fires only when no answer came (Functions
+  // unavailable, a call that never returned) and says so. Consumes the key before setState (Lesson 59). A settlement
+  // leaves `claiming`, and this effect's cleanup clears the timeout.
+  useEffect(() => {
+    if (!INVITATIONS_ENABLED) return;
+    if (state.kind !== 'claiming') return;
     const timeout = setTimeout(() => {
-      try {
-        sessionStorage.removeItem(SESSION_KEY);
-      } catch {
-        // sessionStorage unavailable — non-fatal.
-      }
-      setState({ kind: 'idle' });
+      consumeInviteKey();
+      setState({ kind: 'failed', settled: null });
     }, GRACE_TIMEOUT_MS);
     return () => clearTimeout(timeout);
-  }, [state.kind, user, firebaseAvailable]);
+  }, [state.kind]);
 
   return {
     state,
     dismiss: () => {
-      try {
-        sessionStorage.removeItem(SESSION_KEY);
-      } catch {
-        // sessionStorage unavailable — non-fatal.
-      }
+      consumeInviteKey();
       setState({ kind: 'idle' });
     },
   };

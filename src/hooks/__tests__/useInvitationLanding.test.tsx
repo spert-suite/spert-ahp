@@ -10,7 +10,7 @@ import { TestProviders } from '../../__tests__/test-utils';
 import { AuthContext } from '../../contexts/AuthContext';
 import { StorageContext } from '../../contexts/StorageContext';
 import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
-import { useInvitationLanding } from '../useInvitationLanding';
+import { useInvitationLanding, fileClaimedRows, authEdge } from '../useInvitationLanding';
 
 // Mock the feature flag module so we can flip it per-suite. Vitest hoists
 // vi.mock calls, so the import below resolves to the mocked module.
@@ -294,11 +294,11 @@ describe('useInvitationLanding', () => {
     };
   }
 
-  // 30s grace timer (Lesson 7). The pre_auth → idle transition no longer
-  // fires immediately on user sign-in — it waits up to 30s for a claim
-  // event, then auto-dismisses. Catches "wrong account" / "claim failed
-  // silently" cases without stranding the banner.
-  it('30s grace timer expires pre_auth → idle when user signs in but no claim arrives', () => {
+  // 30s grace timer (Lesson 7). Since v0.21.3 (WI-3) sign-in moves pre_auth to
+  // 'claiming', and the timer is the last resort: with no answer in 30s the hook
+  // reports 'failed' with the timeout wording (settled: null), instead of the
+  // silent idle it went to before. CHANGED in v0.21.3, by design.
+  it('30s grace timer: claiming → failed (no answer) when user signs in but no claim arrives', () => {
     vi.useFakeTimers();
     try {
       setUrl('/?invite=tok123');
@@ -308,24 +308,24 @@ describe('useInvitationLanding', () => {
       });
       expect(result.current.state.kind).toBe('pre_auth');
 
-      // User signs in — timer starts but does NOT immediately transition.
+      // User signs in — 'claiming'; the timer starts.
       act(() => {
         currentUser = { uid: 'user-1' } as User;
       });
       rerender();
-      expect(result.current.state.kind).toBe('pre_auth');
+      expect(result.current.state.kind).toBe('claiming');
 
-      // Just before 30s: still pre_auth.
+      // Just before 30s: still claiming.
       act(() => {
         vi.advanceTimersByTime(29_999);
       });
-      expect(result.current.state.kind).toBe('pre_auth');
+      expect(result.current.state.kind).toBe('claiming');
 
       // At 30s: timer fires, consumes SESSION_KEY before setState (Lesson 59).
       act(() => {
         vi.advanceTimersByTime(1);
       });
-      expect(result.current.state.kind).toBe('idle');
+      expect(result.current.state).toEqual({ kind: 'failed', settled: null });
       expect(sessionStorage.getItem('spert:pendingInviteToken')).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -378,7 +378,8 @@ describe('useInvitationLanding', () => {
         currentUser = { uid: 'user-1' } as User;
       });
       rerender();
-      expect(result.current.state.kind).toBe('pre_auth');
+      // v0.21.3 (WI-3): sign-in moves pre_auth to 'claiming' (was 'pre_auth').
+      expect(result.current.state.kind).toBe('claiming');
 
       // Claim arrives at 5s
       act(() => {
@@ -404,5 +405,269 @@ describe('useInvitationLanding', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// ─── v0.21.3 (WI-3): claiming, claimed_elsewhere, failed ───────────────────────
+describe('useInvitationLanding — WI-3 outcomes', () => {
+  const SETTLED = 'spert:invite-claim-settled';
+  const KEY = 'spert:pendingInviteToken';
+
+  function wrapperFor(getUser: () => User | null) {
+    return function Wrapper({ children }: { children: ReactNode }) {
+      const adapter = new LocalStorageAdapter();
+      return (
+        <AuthContext.Provider
+          value={{
+            user: getUser(),
+            loading: false,
+            firebaseAvailable: true,
+            signInError: null,
+            clearSignInError: () => {},
+            signInWithGoogle: async () => {},
+            signInWithMicrosoft: async () => {},
+            signOut: async () => {},
+          }}
+        >
+          <StorageContext.Provider
+            value={{
+              adapter,
+              mode: 'local',
+              isCloudAvailable: false,
+              switchMode: () => {},
+              cloudDataLoaded: true,
+              setCloudDataLoaded: () => {},
+            }}
+          >
+            {children}
+          </StorageContext.Provider>
+        </AuthContext.Provider>
+      );
+    };
+  }
+
+  function changed(detail?: unknown) {
+    act(() => {
+      window.dispatchEvent(
+        detail === undefined ? new CustomEvent('spert:models-changed') : new CustomEvent('spert:models-changed', { detail }),
+      );
+    });
+  }
+
+  function settled(detail: unknown) {
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SETTLED, { detail }));
+    });
+  }
+
+  function landed() {
+    setUrl('/?invite=tok123');
+    let currentUser: User | null = null;
+    const hook = renderHook(() => useInvitationLanding(), { wrapper: wrapperFor(() => currentUser) });
+    const signIn = () => {
+      act(() => {
+        currentUser = { uid: 'user-1' } as User;
+      });
+      hook.rerender();
+    };
+    const signOut = () => {
+      act(() => {
+        currentUser = null;
+      });
+      hook.rerender();
+    };
+    return { ...hook, signIn, signOut };
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    localStorage.clear();
+    setUrl('/');
+    setFlag(true);
+  });
+
+  afterEach(() => {
+    setFlag(false);
+  });
+
+  // ── The pure functions ──
+  it('fileClaimedRows: no rows → null', () => {
+    expect(fileClaimedRows([])).toBeNull();
+  });
+
+  it("fileClaimedRows: this app's rows → claimed, naming only this app's rows", () => {
+    expect(
+      fileClaimedRows([
+        { appId: 'spertstorymap', modelId: 'p1', modelName: 'Roadmap' },
+        { appId: 'spertahp', modelId: 'm1', modelName: 'Pricing decision' },
+        { appId: 'spertahp', modelId: 'm2', modelName: 'Hiring decision' },
+      ]),
+    ).toEqual({ kind: 'claimed', modelNames: ['Pricing decision', 'Hiring decision'] });
+  });
+
+  it("fileClaimedRows: only another app's rows → claimed_elsewhere, de-duplicated in claim order", () => {
+    expect(
+      fileClaimedRows([
+        { appId: 'spertstorymap', modelId: 'p1', modelName: 'A' },
+        { appId: 'ganttapp', modelId: 'g1', modelName: 'B' },
+        { appId: 'spertstorymap', modelId: 'p2', modelName: 'C' },
+      ]),
+    ).toEqual({ kind: 'claimed_elsewhere', apps: ['SPERT Story Map', 'GanttApp'] });
+  });
+
+  it("fileClaimedRows: a row carrying the consent id 'spert-ahp' counts as another app's (note 4)", () => {
+    expect(fileClaimedRows([{ appId: 'spert-ahp', modelId: 'm1', modelName: 'X' }])).toEqual({
+      kind: 'claimed_elsewhere',
+      apps: ['spert-ahp'],
+    });
+  });
+
+  it("fileClaimedRows: '', whitespace-only and missing names show as Untitled (R9)", () => {
+    expect(
+      fileClaimedRows([
+        { appId: 'spertahp', modelId: 'm1', modelName: '' },
+        { appId: 'spertahp', modelId: 'm2', modelName: '   ' },
+        { appId: 'spertahp', modelId: 'm3' },
+      ]),
+    ).toEqual({ kind: 'claimed', modelNames: ['Untitled', 'Untitled', 'Untitled'] });
+  });
+
+  it('authEdge: only pre_auth moves to claiming on sign-in; claiming moves to idle on sign-out (R2)', () => {
+    expect(authEdge({ kind: 'pre_auth', tokenId: 't' }, true)).toEqual({ kind: 'claiming', tokenId: 't' });
+    expect(authEdge({ kind: 'pre_auth', tokenId: 't' }, false)).toBeNull();
+    expect(authEdge({ kind: 'claiming', tokenId: 't' }, false)).toEqual({ kind: 'idle' });
+    expect(authEdge({ kind: 'claiming', tokenId: 't' }, true)).toBeNull();
+    expect(authEdge({ kind: 'failed', settled: null }, true)).toBeNull();
+    expect(authEdge({ kind: 'idle' }, true)).toBeNull();
+  });
+
+  // ── The hook ──
+  it('sign-in moves pre_auth to claiming', () => {
+    const h = landed();
+    expect(h.result.current.state.kind).toBe('pre_auth');
+    h.signIn();
+    expect(h.result.current.state).toEqual({ kind: 'claiming', tokenId: 'tok123' });
+  });
+
+  it("this app's rows reach claimed and consume the key", () => {
+    const h = landed();
+    h.signIn();
+    changed({ claimed: [{ appId: 'spertahp', modelId: 'm1', modelName: 'Pricing decision' }] });
+    expect(h.result.current.state).toEqual({ kind: 'claimed', modelNames: ['Pricing decision'] });
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("only another app's rows reach claimed_elsewhere and consume the key", () => {
+    const h = landed();
+    h.signIn();
+    changed({ claimed: [{ appId: 'spertstorymap', modelId: 'p1', modelName: 'Roadmap' }] });
+    expect(h.result.current.state).toEqual({ kind: 'claimed_elsewhere', apps: ['SPERT Story Map'] });
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('a blank name reaches claimed as Untitled and consumes the key (R9)', () => {
+    const h = landed();
+    h.signIn();
+    changed({ claimed: [{ appId: 'spertahp', modelId: 'm1', modelName: '' }] });
+    expect(h.result.current.state).toEqual({ kind: 'claimed', modelNames: ['Untitled'] });
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('settled none reaches failed with its detail and consumes the key', () => {
+    const h = landed();
+    h.signIn();
+    settled({ outcome: 'none', email: 'a@b.edu' });
+    expect(h.result.current.state).toEqual({ kind: 'failed', settled: { outcome: 'none', email: 'a@b.edu' } });
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('settled error reaches failed with its code', () => {
+    const h = landed();
+    h.signIn();
+    settled({ outcome: 'error', code: 'functions/unauthenticated' });
+    expect(h.result.current.state).toEqual({
+      kind: 'failed',
+      settled: { outcome: 'error', code: 'functions/unauthenticated' },
+    });
+  });
+
+  it('the ordering trap: a settlement while still pre_auth reaches failed, and sign-in does not overwrite it', () => {
+    const h = landed();
+    settled({ outcome: 'none', email: null });
+    expect(h.result.current.state).toEqual({ kind: 'failed', settled: { outcome: 'none', email: null } });
+    h.signIn();
+    expect(h.result.current.state).toEqual({ kind: 'failed', settled: { outcome: 'none', email: null } });
+  });
+
+  it('without the key, neither event shows anything (R1)', () => {
+    let currentUser: User | null = { uid: 'user-1' } as User;
+    const { result } = renderHook(() => useInvitationLanding(), { wrapper: wrapperFor(() => currentUser) });
+    expect(result.current.state.kind).toBe('idle');
+    settled({ outcome: 'none', email: 'a@b.edu' });
+    expect(result.current.state.kind).toBe('idle');
+    settled({ outcome: 'error', code: 'functions/internal' });
+    expect(result.current.state.kind).toBe('idle');
+    changed({ claimed: [{ appId: 'spertstorymap', modelId: 'p1', modelName: 'Roadmap' }] });
+    expect(result.current.state.kind).toBe('idle');
+    currentUser = null;
+  });
+
+  it('a settled event with no detail changes nothing and keeps the key', () => {
+    const h = landed();
+    h.signIn();
+    settled(undefined);
+    expect(h.result.current.state.kind).toBe('claiming');
+    expect(sessionStorage.getItem(KEY)).toBe('tok123');
+  });
+
+  it("useImportState's detail-less spert:models-changed changes nothing, with the key", () => {
+    const h = landed();
+    h.signIn();
+    changed();
+    expect(h.result.current.state.kind).toBe('claiming');
+    expect(sessionStorage.getItem(KEY)).toBe('tok123');
+  });
+
+  it("useImportState's detail-less spert:models-changed changes nothing, without the key", () => {
+    const { result } = renderHook(() => useInvitationLanding(), { wrapper: wrapperFor(() => null) });
+    changed();
+    expect(result.current.state.kind).toBe('idle');
+  });
+
+  it('sign-out during claiming gives idle with the key consumed (R2)', () => {
+    const h = landed();
+    h.signIn();
+    expect(h.result.current.state.kind).toBe('claiming');
+    h.signOut();
+    expect(h.result.current.state).toEqual({ kind: 'idle' });
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('a settlement cancels the 30 s timer', () => {
+    vi.useFakeTimers();
+    try {
+      const h = landed();
+      h.signIn();
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      settled({ outcome: 'none', email: 'a@b.edu' });
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(h.result.current.state).toEqual({ kind: 'failed', settled: { outcome: 'none', email: 'a@b.edu' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('dismiss from failed returns to idle', () => {
+    const h = landed();
+    h.signIn();
+    settled({ outcome: 'error', code: 'functions/internal' });
+    act(() => {
+      h.result.current.dismiss();
+    });
+    expect(h.result.current.state).toEqual({ kind: 'idle' });
   });
 });

@@ -13,6 +13,45 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.21.3',
+    date: '2026-12-01',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'Microsoft sign-ins now accept invitations. AHP skipped the invitation claim for every account that Firebase reports with an unverified email address. Firebase reports every Microsoft sign-in that way, work and school accounts included, so no Microsoft user could accept an invitation. The server has accepted Microsoft sign-ins since September, and now decides alone.',
+          'v0.13.3\'s account of Microsoft accounts was wrong. It said Microsoft work and school accounts "are unaffected" and "continue to claim pending invitations on sign-in". They were affected: the check it added stopped every one of them. That entry is left as written.',
+          'An invitation link opened while signed out now survives until you sign in. The sign-out cleanup that also runs when a signed-out page loads removed the invitation, moments after the link had saved it, so the banner and the claim lost track of it. Signing out yourself still clears it.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'The invitation banner now covers every outcome: "Verifying invitation…" while the invitation is checked after sign-in.',
+          'The invitation banner: "You\'ve been added to …" for this app\'s decisions, with "Switch to Cloud Storage in Settings to view it" in local storage.',
+          'The invitation banner: when the invitation was for another SPERT app, it names that app and says to open it there, instead of saying you were added here.',
+          'The invitation banner: when no pending invitation is found for the address you signed in with, when the invitation was refused, or when no answer comes within 30 seconds, it says so and what to do next, instead of disappearing.',
+          'The invitation banner: a blank decision name shows as "Untitled". The banner is green for an accepted invitation and amber for a problem, and screen readers announce each change.',
+        ],
+      },
+      {
+        title: 'Internal — code and tests',
+        items: [
+          'The claim moves from `AuthContext.tsx` to `src/lib/claimPendingInvitations.ts`. It reports no rows and refusals as a `spert:invite-claim-settled` event, keeps `spert:models-changed` unchanged for claimed rows, and never throws. Its wording is in `src/lib/claimWording.ts`, apart from `mapInvitationError`.',
+          'The invite token is cleared by `handleSignOut`, no longer by `performSignOutWithCleanup` (v0.15.0\'s finding #5 moves with it).',
+          'New tests: the claim module, the wording, each banner state, the claim driving the landing hook, and a signed-out landing through the real AuthProvider. Each was seen to fail with its change removed. Changed tests: the 30-second timer (now ends in the timeout message), one sign-in assertion (`claiming`, was `pre_auth`), and v0.15.0\'s invite-token test, moved to `handleSignOut`. Tests: 70 files and 634 tests before, 74 and 695 after.',
+        ],
+      },
+      {
+        title: 'Notes',
+        items: [
+          'No dependency, Firestore or legal-document change. Exports carry the app version, now 0.21.3.',
+          'Known and left for a follow-up: a signed-out invitation landing still returns storage to local, which is why the banner says where to find the decision.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.21.2',
     date: '2026-11-28',
     sections: [

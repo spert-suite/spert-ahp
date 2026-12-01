@@ -120,3 +120,39 @@ describe('AuthContext — path 3 sign-out', () => {
     expect(result.current.loading).toBe(false);
   });
 });
+
+// v0.21.3 (WI-3 ruling R12): MOVED here from performSignOutWithCleanup.test.ts ("clears the sessionStorage invite token
+// (v0.15.0 finding #5)"). The token is dropped on user-initiated sign-out, so the next person on this tab inherits no
+// invitation, and NOT in the shared cleanup, which also runs on the startup null auth event of a signed-out load.
+describe('AuthContext — handleSignOut drops the invite token (R12)', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.clearAllMocks();
+    mockPerformSignOut.mockResolvedValue(undefined);
+    setupOnAuthStateChanged();
+  });
+
+  it('clears the sessionStorage invite token on user-initiated sign-out (v0.15.0 finding #5)', async () => {
+    sessionStorage.setItem('spert:pendingInviteToken', 'test-token-abc');
+    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+
+    await act(async () => {
+      await result.current.signOut();
+    });
+
+    expect(sessionStorage.getItem('spert:pendingInviteToken')).toBeNull();
+    expect(mockPerformSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('the startup null auth event (path 3) leaves the invite token in place', async () => {
+    sessionStorage.setItem('spert:pendingInviteToken', 'test-token-abc');
+    renderHook(() => useAuth(), { wrapper: AuthProvider });
+
+    await act(async () => {
+      await capturedCallback!(null);
+    });
+
+    expect(mockPerformSignOut).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('spert:pendingInviteToken')).toBe('test-token-abc');
+  });
+});

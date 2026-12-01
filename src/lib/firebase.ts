@@ -70,6 +70,17 @@ export interface ClaimPendingInvitationsResult {
   claimed: ClaimedInvitation[];
 }
 
+/**
+ * The claim's answer when it claimed nothing, or was refused (v0.21.3, WI-3). Rows claimed still go out as
+ * `spert:models-changed` with `{ claimed }`, unchanged; every other settlement goes out as this event, exactly once.
+ * The name and the shape are the suite's, shared with every SPERT app that claims invitations.
+ */
+export const INVITE_CLAIM_SETTLED_EVENT = 'spert:invite-claim-settled';
+
+export type InviteClaimSettledDetail =
+  | { outcome: 'none'; email: string | null }
+  | { outcome: 'error'; code: string };
+
 // ─── Revoke / Resend (Phase 3.5) ────────────────────────────
 
 export interface RevokeInviteInput {
