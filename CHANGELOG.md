@@ -1,5 +1,22 @@
 # SPERT® AHP — Changelog
 
+## v0.21.4 (December 4, 2026)
+
+Development tools only: no functional, data or interface changes. One security advisory is closed, in a tool used to build SPERT® AHP, and the React type definitions are updated.
+
+### Security
+- **One advisory closed: `source-map-js` 1.2.1 → 1.2.2** (GHSA-68fv-2mgg-jv7q, high), used by the build tools. Version 1.2.2 has been public for 64 days; it is not a major version change.
+- **The app served to browsers is unchanged by these updates, and that was checked.** The app was built before the updates and again after them, before this release's own version number was added: all 7 files in the two builds are identical, byte for byte.
+
+### Changed
+- **React type definitions updated:** `@types/react` 19.2.14 → 19.3.0 and `@types/react-dom` 19.2.3 → 19.3.0, together, because the second requires the first at 19.3.0. Both have been public for 85 days. They are used only when checking the code's types.
+
+### Notes
+- **Counted as distinct advisories: 34 before, 33 after.** npm's own summary moves from 30 to 29.
+- Lockfile movement, measured rather than eyeballed: **3 entries changed, 0 added, 0 removed**, all development-only. Every version was chosen with npm's `--before` option set 60 days back, so nothing newer could slip in.
+- The other advisories wait for their fixed versions to clear the 60-day window, between December 6 and January 28, or for upstream releases that accept them. None is in the code sent to browsers.
+- No Firestore or legal-document change. Tests: 74 files and 695 tests, unchanged. Exports carry the app version, now 0.21.4.
+
 ## v0.21.3 (December 1, 2026)
 
 People who sign in with a Microsoft work or school account can now accept an emailed invitation to a decision. The invitation banner also says what happened when an invitation is not accepted, or was accepted in another SPERT app.
