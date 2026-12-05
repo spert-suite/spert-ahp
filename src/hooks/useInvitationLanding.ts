@@ -144,9 +144,6 @@ export function useInvitationLanding(): {
     // device already has local projects — silently flipping would orphan
     // the user's local data path. The check is async (adapter capability)
     // and fire-and-forget so it doesn't block the pre_auth transition.
-    //
-    // ⚠️ Known, not fixed here (WI-3 R12(b), a follow-up): on a signed-out load the startup null auth event resets the
-    // mode to 'local' moments later, undoing this flip. The banner's claimed state says so (R13's local-mode hint).
     if (isCloudAvailable) {
       void adapter.hasLocalProjects().then((has) => {
         if (!has) switchMode('cloud');

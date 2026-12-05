@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { AuthProvider, useAuth } from '../AuthContext';
+import { clearLocalConsent } from '../../lib/consent';
 import type { User } from 'firebase/auth';
 
 // ── Hoisted mocks ─────────────────────────────────────────────────────────────
@@ -82,6 +83,10 @@ function setupOnAuthStateChanged() {
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+// v0.21.5 (R12(b)): Path 3 runs the full cleanup only after the provider has seen a user (lastUserRef). A signed-out
+// load's startup null, the first event with no user seen, clears only the consent cache.
+const seenUser = { uid: 'u1', email: 'a@b.edu', providerData: [] } as unknown as User;
+
 describe('AuthContext — path 3 sign-out', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -91,12 +96,13 @@ describe('AuthContext — path 3 sign-out', () => {
     setupOnAuthStateChanged();
   });
 
-  it('E1: invokes performSignOutWithCleanup on externally-revoked session', async () => {
+  it('E1: invokes performSignOutWithCleanup when a seen user\'s session is revoked', async () => {
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
 
     expect(capturedCallback).not.toBeNull();
 
     await act(async () => {
+      await capturedCallback!(seenUser);
       await capturedCallback!(null);
     });
 
@@ -112,10 +118,25 @@ describe('AuthContext — path 3 sign-out', () => {
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
 
     await act(async () => {
+      await capturedCallback!(seenUser);
       await capturedCallback!(null);
     });
 
     // Despite the throw, state must be cleared
+    expect(mockPerformSignOut).toHaveBeenCalledTimes(1);
+    expect(result.current.user).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('a startup null, with no user seen, runs no cleanup and clears only the consent cache (R12(b), variant N)', async () => {
+    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+
+    await act(async () => {
+      await capturedCallback!(null);
+    });
+
+    expect(mockPerformSignOut).not.toHaveBeenCalled();
+    expect(vi.mocked(clearLocalConsent)).toHaveBeenCalledTimes(1);
     expect(result.current.user).toBeNull();
     expect(result.current.loading).toBe(false);
   });
@@ -152,7 +173,7 @@ describe('AuthContext — handleSignOut drops the invite token (R12)', () => {
       await capturedCallback!(null);
     });
 
-    expect(mockPerformSignOut).toHaveBeenCalledTimes(1);
+    expect(mockPerformSignOut).not.toHaveBeenCalled();
     expect(sessionStorage.getItem('spert:pendingInviteToken')).toBe('test-token-abc');
   });
 });

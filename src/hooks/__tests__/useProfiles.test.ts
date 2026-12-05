@@ -9,10 +9,10 @@
 // so an unresolved profile put a truncated raw Firebase Auth UID on screen.
 //
 // useProfiles resolved names against spertahp_profiles only — written on THIS
-// app's sign-in. The cross-app invitation Cloud Function resolves an invitee BY
-// their spertsuite_profiles doc and then writes only members.{uid}; it never
-// seeds a per-app profile. A collaborator who had used another SPERT app but
-// never opened AHP therefore had no per-app profile at all.
+// app's sign-in. The invitation Cloud Function resolves an invitee by Firebase
+// Auth (getUserByEmail, since landing v2.6.3) and then writes only members.{uid};
+// it never seeds a per-app profile. A collaborator who had used another SPERT
+// app but never opened AHP therefore had no per-app profile at all.
 //
 // Suite-wide sweep 2026-07-29; first found in SPERT Story Map v0.49.3.
 
