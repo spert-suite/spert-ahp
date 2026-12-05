@@ -69,6 +69,7 @@ function buildStubAdapter(initialMeta: ModelDoc, initialStructure: StructureDoc)
     getCollaborators: async () => [],
     updateCollaborator: async () => {},
     removeCollaborator: async () => {},
+    leaveModel: async () => {},
     getResponse: async () => null,
     createResponse: async () => {},
     updateResponse: async () => {},

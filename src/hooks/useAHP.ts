@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { useReducer, useCallback, useEffect } from 'react';
+import { useReducer, useCallback, useEffect, useRef } from 'react';
 import { useStorage } from '../contexts/StorageContext';
 import {
   createModelDoc,
@@ -16,6 +16,8 @@ import {
 } from '../storage/firestoreSynthesisCodec';
 import { computeSynthesis } from './synthesisPipeline';
 import { getSynthesisGeneration } from '../lib/synthesisGeneration';
+import { forgetConfirmedCloudId } from '../storage/confirmedCloudIds';
+import { dismissGuardedLoad } from '../lib/cloudLoadNotices';
 import type {
   AHPState,
   AHPAction,
@@ -25,6 +27,8 @@ import type {
   CollaboratorDoc,
   ComparisonMap,
   ResponseDoc,
+  CollaboratorRole,
+  DecisionMembership,
 } from '../types/ahp';
 
 const initialState: AHPState = {
@@ -36,7 +40,16 @@ const initialState: AHPState = {
   synthesis: null,
   loading: false,
   error: null,
+  membership: null,
 };
+
+/** The `owner` and `members` of a raw cloud document, or null when either is missing or malformed. */
+function membershipOf(d: Record<string, unknown>): DecisionMembership | null {
+  const owner = d['owner'];
+  const members = d['members'];
+  if (typeof owner !== 'string' || !members || typeof members !== 'object' || Array.isArray(members)) return null;
+  return { owner, members: members as Record<string, CollaboratorRole> };
+}
 
 function reducer(state: AHPState, action: AHPAction): AHPState {
   switch (action.type) {
@@ -66,6 +79,8 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
       return { ...state, loading: action.payload };
     case 'SET_ERROR':
       return { ...state, error: action.payload, loading: false };
+    case 'SET_MEMBERSHIP':
+      return { ...state, membership: action.payload };
     case 'UPDATE_MODEL':
       return { ...state, model: state.model ? { ...state.model, ...action.payload } : null };
     case 'RESET':
@@ -78,6 +93,9 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
 export function useAHP(userId: string): UseAHPReturn {
   const { adapter: storage } = useStorage();
   const [state, dispatch] = useReducer(reducer, initialState);
+  // v0.21.7: the id of a decision whose Leave is in flight, or has succeeded. While it is set, the subscription's
+  // access-revoked event for that id is the Leave's own echo, and the Leave alone decides what the UI does.
+  const leavingIdRef = useRef<string | null>(null);
 
   const createModel = useCallback(async (title: string, goal: string): Promise<string> => {
     const modelId = `model-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -106,6 +124,7 @@ export function useAHP(userId: string): UseAHPReturn {
   }, [userId, storage]);
 
   const loadModel = useCallback(async (modelId: string): Promise<void> => {
+    leavingIdRef.current = null; // opening a decision (again) ends any earlier Leave's echo window
     const data = await storage.getModel(modelId);
     if (!data) {
       dispatch({ type: 'SET_ERROR', payload: `Model ${modelId} not found` });
@@ -279,6 +298,32 @@ export function useAHP(userId: string): UseAHPReturn {
     dispatch({ type: 'RESET' });
   }, [state.modelId, storage]);
 
+  // Leave the open decision (v0.21.7, A-01 C; Scheduler's handleLeave is the reference).
+  //
+  // Nothing is cancelled before the write, because nothing for this decision can be pending here: Leave is offered
+  // only on the Manage tab, and App renders one page at a time, so ComparisonPanel is unmounted there, and useMatrix
+  // cancels its 1500 ms save timer on unmount. The buffered text fields commit on blur, synchronously, and are not
+  // mounted on Manage either. Pinned by src/__tests__/leave-nothing-pending.test.tsx; if Leave ever moves to a page
+  // that keeps a matrix mounted, cancel its timer here first (a save after the Leave is refused).
+  //
+  // After the write: the decision leaves this tab's caches WITHOUT the cloud delete (which the rules refuse a
+  // non-owner), and RESET closes it, so App falls back to Decisions, whose mount reloads the list. On a refusal the
+  // error propagates and nothing local changes.
+  const leaveModel = useCallback(async (): Promise<void> => {
+    const id = state.modelId;
+    if (!id) return;
+    leavingIdRef.current = id;
+    try {
+      await storage.leaveModel(id);
+    } catch (err) {
+      leavingIdRef.current = null;
+      throw err;
+    }
+    forgetConfirmedCloudId(id);
+    dismissGuardedLoad(id);
+    dispatch({ type: 'RESET' });
+  }, [state.modelId, storage]);
+
   // Real-time subscription. In local mode this is a no-op. In cloud mode the
   // FirestoreAdapter delivers the monolithic document whenever any field
   // changes (with echo prevention for our own writes). We decode the doc and
@@ -316,6 +361,7 @@ export function useAHP(userId: string): UseAHPReturn {
         type: 'SET_MODEL',
         payload: { modelId: state.modelId!, meta, structure },
       });
+      dispatch({ type: 'SET_MEMBERSHIP', payload: membershipOf(d) });
 
       // Collaborators
       const collabs = (d['collaborators'] as CollaboratorDoc[]) ?? [];
@@ -349,6 +395,10 @@ export function useAHP(userId: string): UseAHPReturn {
     const onRevoked = (e: Event) => {
       const { modelId: revokedId } = (e as CustomEvent<{ modelId: string }>).detail;
       if (revokedId !== state.modelId) return;
+      // v0.21.7: a Leave of this id is in flight (or done). Its own write revokes access, and the server may report
+      // that before or after the write's ack; the Leave settles the UI either way (success: RESET and the notice;
+      // refusal: the error, nothing reset).
+      if (revokedId === leavingIdRef.current) return;
       dispatch({ type: 'RESET' });
     };
     window.addEventListener('spert:access-revoked', onRevoked);
@@ -365,6 +415,7 @@ export function useAHP(userId: string): UseAHPReturn {
     runSynthesis,
     closeModel,
     deleteModel,
+    leaveModel,
     storage,
   };
 }

@@ -55,7 +55,10 @@ const ROOT = process.cwd();
 const PROBE = join(ROOT, 'src/core/_probe_measure.ts');
 
 describe('measure-complexity — parse-failure guard', () => {
-  it('throws on unparseable text instead of reporting zero', async () => {
+  // ⚠️ 30 s, not vitest's 5 s default (v0.21.7): the first `measure()` call pays ESLint's cold start, and in the full
+  // suite, beside 84 other files, that measured 3.96 s and 5.94 s (a timeout) at 52badfc, and 4.67 s at v0.21.7.
+  // A timeout here reports nothing about the parse guard; it only made the ship gate flaky.
+  it('throws on unparseable text instead of reporting zero', { timeout: 30_000 }, async () => {
     await expect(measure('function _region() {\n) : {\n}\n', PROBE)).rejects.toThrow(
       /PARSE ERROR/,
     );

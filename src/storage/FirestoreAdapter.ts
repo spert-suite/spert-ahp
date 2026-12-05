@@ -24,6 +24,7 @@ import { createResponseDoc } from '../core/models/AHPModel';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
 import { recordConfirmedCloudIds } from './confirmedCloudIds';
+import { LeaveRefusal } from '../lib/leaveDecision';
 import {
   serializeSynthesisForFirestore,
   tryDeserializeSynthesis,
@@ -673,6 +674,52 @@ export class FirestoreAdapter implements StorageAdapter {
         updatedAt: new Date().toISOString(),
       });
     });
+  }
+
+  /**
+   * Leave a decision someone shared with you (v0.21.7, A-01 C). The landing rules (v2.15.14) admit exactly two
+   * client writes from a member who is not the owner, and refuse anything else in the same write:
+   *   - the TWO-KEY form: delete `members.<uid>` and write the stored `collaborators[]` without the leaver's one
+   *     entry (rule cases LA, LA2). It keeps the synthesis honest, since computeSynthesis counts every entry;
+   *   - the MEMBERS-ONLY form: delete `members.<uid>` alone (K6, KC6).
+   * The two-key form is chosen only when exactly one stored entry has the leaver's id. With none, or several (an
+   * owner can store a duplicate with one ordinary write, KO, and the rules then refuse the two-key form, KC4), the
+   * members-only form is sent. If the two-key form is refused, the members-only form is sent once more.
+   *
+   * ⚠️ The document is read RAW (`snap.data()`), as removeCollaborator does, NEVER through `guarded`: the read guard
+   * normalises entries (isVoting, for one), and a list written back from it would differ from the stored one in more
+   * than the leaver's entry, which the rules refuse. No `updatedAt` or `schemaVersion` either: any other field
+   * refuses the whole Leave (L5, LA6). The `responses` slot stays, as an owner's removal leaves it.
+   */
+  async leaveModel(modelId: string): Promise<void> {
+    const ref = docRef(modelId);
+    const memberKey = `members.${this.uid}`;
+    let sentTwoKey = false;
+    try {
+      await runTransaction(requireDb(), async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new LeaveRefusal('not-member');
+        const d = snap.data() as FirestoreModelDoc;
+        if (d.owner === this.uid) throw new LeaveRefusal('owner');
+        const members = d.members;
+        if (!members || typeof members !== 'object' || !Object.prototype.hasOwnProperty.call(members, this.uid)) {
+          throw new LeaveRefusal('not-member');
+        }
+        const stored = Array.isArray(d.collaborators) ? d.collaborators : [];
+        const mine = stored.filter((c) => c?.userId === this.uid).length;
+        sentTwoKey = mine === 1;
+        if (sentTwoKey) {
+          tx.update(ref, { [memberKey]: deleteField(), collaborators: stored.filter((c) => c?.userId !== this.uid) });
+        } else {
+          tx.update(ref, { [memberKey]: deleteField() });
+        }
+      });
+    } catch (err) {
+      if (!sentTwoKey || (err as { code?: string }).code !== 'permission-denied') throw err;
+      // The two-key form was refused (KC4: a duplicate arrived after the read, or a rule we do not know). The server
+      // was just reached, so a plain update is enough. A second refusal propagates and is shown.
+      await updateDoc(ref, { [memberKey]: deleteField() });
+    }
   }
 
   // ─── Responses ──────────────────────────────────────────────

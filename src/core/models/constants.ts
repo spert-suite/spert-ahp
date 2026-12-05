@@ -18,7 +18,7 @@ export const EIGENVECTOR_MAX_ITER = 1000;
 export const CURRENT_SCHEMA_VERSION = 1;
 // Stamped into every exported model as `appVersion` (exportModel, exportAllModels).
 // Must equal package.json's version — `npm run shipgate` enforces it.
-export const APP_VERSION = '0.21.6';
+export const APP_VERSION = '0.21.7';
 export const PAIR_COVERAGE_WARNING = 0.70;
 
 // Saaty RI table: RI_TABLE[n] for n=0..10; use RI_TABLE[10] for n>10
