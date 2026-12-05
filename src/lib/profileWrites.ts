@@ -25,7 +25,10 @@ function buildPayload(user: User) {
 
 /**
  * Write or update the per-app profile document at
- * spertahp_profiles/{uid}. Used by the Sharing UI's email→uid lookup.
+ * spertahp_profiles/{uid}. Other members' screens read it by uid for this
+ * person's name and email (useProfiles: the Sharing roster, Results).
+ * Nothing looks a profile up by email: since landing v2.15.12 (SH-2) the
+ * rules refuse every list query on a profile collection.
  * Background-write — caller does NOT await; failures are logged via
  * console.error and swallowed so a profile-write hiccup never blocks
  * sign-in.
@@ -44,11 +47,14 @@ export function writeSpertahpProfile(user: User): void {
 
 /**
  * Write or update the suite-wide profile document at
- * spertsuite_profiles/{uid}. Used by cross-app invitation Cloud
- * Functions (Gantt, Scheduler, etc.) for email→uid resolution. Same
- * payload shape as the per-app write — AHP intentionally does not
- * apply normalizeDisplayName here so what the user sees in the
- * Sharing roster matches what other SPERT apps see.
+ * spertsuite_profiles/{uid}. Read by uid: useProfiles falls back to it for
+ * a member who has never opened AHP, and the other SPERT apps read it the
+ * same way. The invitation Cloud Function does NOT read it: since landing
+ * v2.6.3 (SH-1) it resolves invitees by Firebase Auth (getUserByEmail).
+ * Since landing v2.15.13 (A-03) the rules require `email` to be the
+ * signer's own. Same payload shape as the per-app write — AHP
+ * intentionally does not apply normalizeDisplayName here so what the user
+ * sees in the Sharing roster matches what other SPERT apps see.
  *
  * Background-write — see writeSpertahpProfile.
  */

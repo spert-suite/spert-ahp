@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -31,6 +32,7 @@ import {
   clearWritePending,
   consumeWritePending,
   peekWritePending,
+  clearLocalConsent,
 } from '../lib/consent';
 import { performSignOutWithCleanup } from '../lib/performSignOutWithCleanup';
 import ConsentModal from '../components/shell/ConsentModal';
@@ -110,14 +112,30 @@ async function checkReturningUserConsent(user: User): Promise<boolean> {
 }
 
 /**
- * Write or update the per-app + suite-wide profile documents used for
- * sharing UI email lookups and cross-app invitation resolution.
- * Background-writes — see src/lib/profileWrites.ts. Both writes are
- * fire-and-forget and use { merge: true }; failures are logged.
+ * Write or update the per-app and suite-wide profile documents, which other members' screens read by uid for this
+ * person's name and email. Background-writes — see src/lib/profileWrites.ts. Both writes are fire-and-forget and use
+ * { merge: true }; failures are logged.
  */
 function writeUserProfile(user: User): void {
   writeSpertahpProfile(user);
   writeSpertsuiteProfile(user);
+}
+
+/**
+ * Path 3, a null auth event. The full cleanup runs only after AuthProvider has seen a user (`hadUser`, from its
+ * lastUserRef): a revoked session, or the second event of a sign-out. A signed-out load's startup null clears only the
+ * consent cache (v0.21.5, R12(b)). Never throws, so the caller's setUser(null) and setLoading(false) always run.
+ */
+async function handleNullAuthEvent(hadUser: boolean): Promise<void> {
+  try {
+    if (hadUser) {
+      await performSignOutWithCleanup();
+    } else {
+      clearLocalConsent();
+    }
+  } catch (err) {
+    console.error('[AuthContext] sign-out cleanup failed:', (err as { code?: string }).code ?? 'unknown');
+  }
 }
 
 // The invitation claim (claimPendingInvitationsAndNotify) lives in src/lib/claimPendingInvitations.ts since v0.21.3
@@ -130,6 +148,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [signInError, setSignInError] = useState<string | null>(null);
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [pendingProvider, setPendingProvider] = useState<'google' | 'microsoft' | null>(null);
+  // The last user this provider's onAuthStateChanged callback saw: undefined before the first event, null after a null
+  // one. StrictMode's mount, cleanup and remount finish before Firebase delivers its first event, which it does
+  // asynchronously, so the one live subscription still finds it undefined.
+  const lastUserRef = useRef<User | null | undefined>(undefined);
 
   const clearSignInError = useCallback(() => setSignInError(null), []);
 
@@ -138,33 +160,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!firebaseUser) {
-        // Path 3: externally-revoked session (token expiry, server-side revoke,
-        // account deletion in another tab). Run the same cleanup pipeline as
-        // user-initiated sign-out.
+        // Path 3: the full cleanup runs only after this provider has seen a user (lastUserRef); a signed-out load's
+        // startup null clears only the consent cache (v0.21.5, R12(b)). See handleNullAuthEvent.
         //
-        // DOUBLE-CLEANUP NOTE: After user-initiated sign-out (path 1),
-        // firebaseSignOut triggers onAuthStateChanged(null), running this branch
-        // a second time. All steps in performSignOutWithCleanup — and every
-        // callback registered via registerSignOutCleanup — MUST be idempotent.
-        // Current callbacks (mode reset, closeModel) are safe to run twice.
-        // Future callbacks must uphold this contract.
-        //
-        // try/finally: ensures setUser(null) and setLoading(false) run even if
-        // performSignOutWithCleanup throws (e.g., transient network error from
-        // the firebaseSignOut call within it).
-        try {
-          await performSignOutWithCleanup();
-        } catch (err) {
-          console.error(
-            '[AuthContext] sign-out cleanup failed:',
-            (err as { code?: string }).code ?? 'unknown',
-          );
-        } finally {
-          setUser(null);
-          setLoading(false);
-        }
+        // DOUBLE-CLEANUP NOTE: a sign-out runs performSignOutWithCleanup, and its own null event then runs it again
+        // here, so every step and every registerSignOutCleanup callback must stay idempotent.
+        const hadUser = lastUserRef.current != null;
+        lastUserRef.current = null;
+        await handleNullAuthEvent(hadUser);
+        setUser(null);
+        setLoading(false);
         return;
       }
+      lastUserRef.current = firebaseUser;
 
       // A7: peek only — do not consume the flag until the Firestore
       // consent write has succeeded.
@@ -289,10 +297,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPendingProvider(null);
   }, []);
 
-  // User-initiated sign-out (path 1). Since v0.21.3 (WI-3 ruling R12) this, and not performSignOutWithCleanup, drops
-  // the pending invite token, so the next person on this tab inherits no invitation. The shared cleanup also runs on
-  // the startup onAuthStateChanged(null) of every signed-out page load, where removing the token deleted it moments
-  // after an invite link captured it, before the invitee could sign in.
+  // User-initiated sign-out (path 1), which the Settings page's Sign out button (StorageSection) uses since v0.21.5. It
+  // drops the pending invite token (WI-3 ruling R12), so the next person on this tab inherits no invitation;
+  // performSignOutWithCleanup keeps it, because it also runs after a revoked session or a failed consent write.
   const handleSignOut = useCallback(async (): Promise<void> => {
     clearPendingInviteToken();
     await performSignOutWithCleanup();

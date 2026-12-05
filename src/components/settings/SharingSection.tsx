@@ -4,8 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FirebaseError } from 'firebase/app';
-import { collection, query, where, limit, getDocs } from 'firebase/firestore';
-import { db, type SendInvitationEmailResult } from '../../lib/firebase';
+import type { SendInvitationEmailResult } from '../../lib/firebase';
 import { callSendInvitationEmail } from '../../lib/callables';
 import { INVITATIONS_ENABLED } from '../../lib/featureFlags';
 import { mapInvitationError } from '../../lib/invitationErrors';
@@ -25,30 +24,11 @@ interface SharingSectionProps {
   ahpState: UseAHPReturn;
 }
 
-async function lookupUidByEmail(email: string): Promise<{ uid: string; displayName?: string } | null> {
-  if (!db) return null;
-  // limit(1) is required by the spertahp_profiles list rule (v0.7.2) to
-  // block bulk profile enumeration while preserving this email-to-uid
-  // lookup. Email equality is unique in practice, so a hit is deterministic.
-  const q = query(
-    collection(db, 'spertahp_profiles'),
-    where('email', '==', email.trim().toLowerCase()),
-    limit(1),
-  );
-  const snap = await getDocs(q);
-  if (snap.empty) return null;
-  const first = snap.docs[0]!;
-  const data = first.data() as { displayName?: string };
-  return { uid: first.id, displayName: data.displayName };
-}
-
 export default function SharingSection({ ahpState }: SharingSectionProps) {
   const { user } = useAuth();
   const { mode } = useStorage();
   const [collabs, setCollabs] = useState<CollaboratorDoc[]>([]);
-  // Legacy (flag off) — single email input.
-  const [email, setEmail] = useState('');
-  // New (flag on) — bulk-paste textarea.
+  // Bulk-paste textarea.
   const [bulkEmails, setBulkEmails] = useState('');
   const [role, setRole] = useState<'editor' | 'viewer'>('editor');
   // v0.12.0: voting rights set at invite time so accepted collaborators
@@ -101,7 +81,6 @@ export default function SharingSection({ ahpState }: SharingSectionProps) {
     setLastResult(null);
     setInvalidEmails([]);
     setBulkEmails('');
-    setEmail('');
     setError(null);
     setPendingInvites([]);
   }, [user?.uid]);
@@ -137,37 +116,6 @@ export default function SharingSection({ ahpState }: SharingSectionProps) {
       </div>
     );
   }
-
-  // ─── Legacy add path (flag off) ────────────────────────────
-  const handleAddLegacy = async () => {
-    setError(null);
-    if (!email.trim()) return;
-    setBusy(true);
-    try {
-      const found = await lookupUidByEmail(email);
-      if (!found) {
-        setError(
-          'User not found. They need to sign in to SPERT AHP at least once before they can be added.',
-        );
-        return;
-      }
-      if (ahpState.collaborators.some((c) => c.userId === found.uid)) {
-        setError('Already a collaborator.');
-        return;
-      }
-      await ahpState.storage.addCollaborator(ahpState.modelId!, {
-        userId: found.uid,
-        role,
-        isVoting: role === 'editor' ? isVoting : false,
-      });
-      await ahpState.loadModel(ahpState.modelId!);
-      setEmail('');
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   // ─── Invitation add path (flag on) ─────────────────────────
   const handleAddInvitations = async () => {
@@ -346,7 +294,7 @@ export default function SharingSection({ ahpState }: SharingSectionProps) {
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">Sharing</h3>
-      {INVITATIONS_ENABLED ? (
+      {INVITATIONS_ENABLED && (
         <>
           <p className="text-xs text-gray-500 dark:text-gray-400">
             Invite collaborators by email. Existing SPERT users are added immediately;
@@ -395,56 +343,6 @@ export default function SharingSection({ ahpState }: SharingSectionProps) {
               {busy ? 'Sending…' : 'Add'}
             </button>
             <span className="text-xs text-gray-400">Max 25 per day.</span>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Add collaborators by email. They must sign in to SPERT AHP at least once first.
-          </p>
-          <div className="flex gap-2 flex-wrap items-center">
-            <input
-              type="email"
-              name="legacyInviteEmail"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="email@example.com"
-              disabled={busy}
-              autoComplete="off"
-              aria-label="Collaborator email"
-              className="flex-1 min-w-[12rem] px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-md text-sm focus:ring-blue-500 focus:border-blue-500"
-            />
-            <select
-              name="legacyInviteRole"
-              value={role}
-              onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')}
-              disabled={busy}
-              aria-label="Role for invitee"
-              className="px-2 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-md text-sm"
-            >
-              <option value="editor">Editor</option>
-              <option value="viewer">Viewer</option>
-            </select>
-            {role === 'editor' && (
-              <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-                <input
-                  type="checkbox"
-                  name="legacyInviteIsVoting"
-                  checked={isVoting}
-                  onChange={(e) => setIsVoting(e.target.checked)}
-                  disabled={busy}
-                  aria-label="Grant voting rights"
-                />
-                Can vote
-              </label>
-            )}
-            <button
-              onClick={handleAddLegacy}
-              disabled={busy || !email.trim()}
-              className="px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50"
-            >
-              Add
-            </button>
           </div>
         </>
       )}

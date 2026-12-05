@@ -9,7 +9,6 @@ import { useSession } from '../../hooks/useSession';
 import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
 import { uploadLocalToCloud, hasUploadedToCloud, setHasUploadedFlag } from '../../storage/migration';
-import { performSignOutWithCleanup } from '../../lib/performSignOutWithCleanup';
 import { normalizeDisplayName } from '../../lib/userDisplay';
 import { GoogleLogo, MicrosoftLogo } from '../shell/AuthProviderLogos';
 
@@ -39,6 +38,7 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
     signInWithMicrosoft,
     signInError,
     clearSignInError,
+    signOut,
   } = useAuth();
   const { userId: localUserId } = useSession();
 
@@ -130,14 +130,14 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
     setBusy(true);
     setError(null);
     try {
-      await performSignOutWithCleanup();
+      await signOut();
       onClose?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
-  }, [onClose]);
+  }, [signOut, onClose]);
 
   if (!isCloudAvailable) {
     return (

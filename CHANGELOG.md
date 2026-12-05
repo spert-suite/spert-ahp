@@ -1,5 +1,22 @@
 # SPERT® AHP — Changelog
 
+## v0.21.5 (December 4, 2026)
+
+A signed-out page load now leaves your settings and decisions alone, and an invitation link leaves you ready to see the shared decision once you sign in.
+
+### Fixed
+- **A reload while signed out no longer erases the Export Attribution you set.** Every signed-out page load ran the full sign-out cleanup, which removed it. A signed-out load now clears only this browser's record of having accepted the Terms, so the next person to sign in here still sees them.
+- **An invitation link now leaves you in cloud mode,** ready to see the shared decision once you sign in. The same cleanup set storage back to local a moment after the link had chosen cloud. As before, the link chooses cloud only when this browser holds no local decisions.
+- **A session that has already ended no longer deletes local decisions when the page loads.** If your sign-in had been revoked or your account removed, the next page load ran the sign-out cleanup, which deleted the local decisions this browser kept. The full cleanup now runs only after the page has seen you signed in.
+- **Sign out now also forgets a pending invitation link,** so the next person on this browser tab does not inherit it. The Sign out button in Settings took a different path that kept it.
+
+### Changed
+- **"No pending invitation was found" now adds:** "If you have already accepted it, you should already have access." A member who reopens an invitation they have already accepted is no longer told only to ask for a new one.
+
+### Notes
+- The add-collaborator form from before invitations, unused since invitations were turned on, is removed with its email lookup; with invitations off, Settings shows no add form. Five code comments that said the server finds invitees through profile records are corrected: it finds them by their sign-in account.
+- Tests: 74 files and 695 tests before, 76 and 699 after. No dependency, Firestore or legal-document change. Exports carry the app version, now 0.21.5.
+
 ## v0.21.4 (December 4, 2026)
 
 Development tools only: no functional, data or interface changes. One security advisory is closed, in a tool used to build SPERT® AHP, and the React type definitions are updated.
