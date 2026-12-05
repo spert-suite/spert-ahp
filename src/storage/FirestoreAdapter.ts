@@ -13,6 +13,7 @@ import {
   query,
   where,
   getDocs,
+  getDocsFromServer,
   onSnapshot,
   runTransaction,
   writeBatch,
@@ -22,6 +23,7 @@ import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/cal
 import { createResponseDoc } from '../core/models/AHPModel';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
+import { recordConfirmedCloudIds } from './confirmedCloudIds';
 import {
   serializeSynthesisForFirestore,
   tryDeserializeSynthesis,
@@ -285,13 +287,11 @@ export class FirestoreAdapter implements StorageAdapter {
     // The annotation makes the slip an error at the declaration instead.
     const now: number = Date.now();
     const nextOrder = await this.computeNextOrder();
-    // Build members map from the collaborators array
-    const members: Record<string, CollaboratorRole> = {};
-    for (const c of bundle.collaborators) {
-      members[c.userId] = c.role;
-    }
-    // Ensure creator is owner
-    if (!members[this.uid]) members[this.uid] = 'owner';
+    // A create names ONLY its creator in `members` (v0.21.6, A-01): the landing rules will require
+    // members.size() == 1 on every AHP create. Until v0.21.6 this map was built from bundle.collaborators, so a
+    // local-to-cloud upload of a decision holding any other id wrote that id as a member too. Callers pass
+    // creator-only collaborators (import since v0.7.0, upload since v0.21.6); this line holds even if one does not.
+    const members: Record<string, CollaboratorRole> = { [this.uid]: 'owner' };
 
     const synthesisField: FirestoreModelDoc['synthesis'] =
       bundle.synthesis && bundle.meta.publishedSynthesisId
@@ -490,6 +490,28 @@ export class FirestoreAdapter implements StorageAdapter {
       return a.createdAt - b.createdAt;
     });
     return entries;
+  }
+
+  /**
+   * The ids of every decision this person is a member of, read FROM THE SERVER (v0.21.6, A-01 E). Rejects when the
+   * server cannot be reached: `getDocs` would instead answer from the memory cache, which is empty at a cold load,
+   * and every local decision would then look absent from the cloud. Used by the upload offer and the sign-out warning;
+   * each success is recorded for the involuntary sign-out paths (confirmedCloudIds.ts).
+   *
+   * ⚠️ Same security-load-bearing membership filter as `listModels()`; see the note there.
+   */
+  async listModelIdsFromServer(): Promise<string[]> {
+    const q = query(
+      collection(requireDb(), `${NAMESPACE}_projects`),
+      where(`members.${this.uid}`, 'in', ['owner', 'editor', 'viewer']),
+    );
+    const snap = await getDocsFromServer(q);
+    const ids: string[] = [];
+    snap.forEach((s) => {
+      ids.push(s.id);
+    });
+    recordConfirmedCloudIds(ids);
+    return ids;
   }
 
   async reorderModels(orderedIds: string[]): Promise<void> {

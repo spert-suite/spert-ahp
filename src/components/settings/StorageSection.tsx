@@ -8,15 +8,26 @@ import { useStorage } from '../../contexts/StorageContext';
 import { useSession } from '../../hooks/useSession';
 import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
-import { uploadLocalToCloud, hasUploadedToCloud, setHasUploadedFlag } from '../../storage/migration';
+import {
+  uploadLocalToCloud,
+  uploadOneModel,
+  hasUploadedToCloud,
+  setHasUploadedFlag,
+  type UploadFailure,
+} from '../../storage/migration';
+import { findLocalModelsNotInCloud, type LocalNotInCloud } from '../../storage/localUploadCheck';
+import { dismissUploadOffers } from '../../storage/uploadOfferDismissals';
+import { FAILURE_HEADING_NOT_SWITCHED } from './uploadWording';
+import { SignOutWarning, UploadFailureList } from './UploadNotices';
+import type { ModelIndexEntry } from '../../types/ahp';
 import { normalizeDisplayName } from '../../lib/userDisplay';
 import { GoogleLogo, MicrosoftLogo } from '../shell/AuthProviderLogos';
 
 type MigrationState =
   | { status: 'idle' }
-  | { status: 'confirm'; localCount: number }
+  | { status: 'confirm'; localCount: number; models: ModelIndexEntry[] }
   | { status: 'migrating' }
-  | { status: 'done'; uploaded: number; skipped: number }
+  | { status: 'done'; uploaded: number; skipped: number; failures: UploadFailure[] }
   | { status: 'error'; message: string };
 
 interface StorageSectionProps {
@@ -45,6 +56,9 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
   const [busy, setBusy] = useState(false);
   const [migration, setMigration] = useState<MigrationState>({ status: 'idle' });
   const [error, setError] = useState<string | null>(null);
+  // The sign-out warning (v0.21.6, A-01 E, decision 11): set when a cloud-mode sign-out would delete decisions that
+  // never reached the cloud. null = no warning showing.
+  const [signOutCheck, setSignOutCheck] = useState<(LocalNotInCloud & { failures: UploadFailure[] }) | null>(null);
 
   const handleSwitchToLocal = useCallback(() => {
     setError(null);
@@ -76,7 +90,7 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
       return;
     }
 
-    setMigration({ status: 'confirm', localCount: models.length });
+    setMigration({ status: 'confirm', localCount: models.length, models });
   }, [user, switchMode, adapter]);
 
   const handleMigrate = useCallback(async () => {
@@ -89,8 +103,15 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
     try {
       const cloud = new FirestoreAdapter(user.uid);
       const result = await uploadLocalToCloud(adapter, cloud, localUserId, user.uid);
-      setMigration({ status: 'done', uploaded: result.uploaded, skipped: result.skipped });
-      switchMode('cloud');
+      setMigration({ status: 'done', uploaded: result.uploaded, skipped: result.skipped, failures: result.errors });
+      // v0.21.6 (A-01 E part 3): while any decision failed, stay in local mode (and uploadLocalToCloud leaves the flag
+      // unset), so the failures are seen and the prompt returns. A decision another account already holds cannot be
+      // uploaded at all: it is not offered again in this tab (ruling P2-MIN).
+      dismissUploadOffers(
+        user.uid,
+        result.errors.filter((f) => f.reason === 'other-account').map((f) => f.modelId),
+      );
+      if (result.errors.length === 0) switchMode('cloud');
     } catch (e) {
       setMigration({ status: 'error', message: (e as Error).message });
     } finally {
@@ -99,10 +120,15 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
   }, [user, localUserId, switchMode, adapter]);
 
   const handleSkipMigration = useCallback(() => {
+    // "Skip" keeps the listed decisions on this browser for this tab, as the Decisions page's "Keep on this browser"
+    // does, so the upload offer does not reappear at once in cloud mode (v0.21.6, ruling P3a).
+    if (user && migration.status === 'confirm') {
+      dismissUploadOffers(user.uid, migration.models.map((m) => m.modelId));
+    }
     setHasUploadedFlag();
     setMigration({ status: 'idle' });
     switchMode('cloud');
-  }, [switchMode]);
+  }, [switchMode, user, migration]);
 
   const handleSignIn = useCallback(
     async (provider: 'google' | 'microsoft') => {
@@ -126,11 +152,12 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
     [signInWithGoogle, signInWithMicrosoft, clearSignInError],
   );
 
-  const handleSignOut = useCallback(async () => {
+  const doSignOut = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
       await signOut();
+      setSignOutCheck(null);
       onClose?.();
     } catch (e) {
       setError((e as Error).message);
@@ -138,6 +165,35 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
       setBusy(false);
     }
   }, [signOut, onClose]);
+
+  // A cloud-mode sign-out deletes every decision saved in this browser. Before it does, name any that are not in the
+  // person's cloud and offer the upload (v0.21.6, A-01 E, decision 11).
+  const handleSignOut = useCallback(async () => {
+    if (mode === 'cloud' && adapter instanceof FirestoreAdapter) {
+      setBusy(true);
+      const check = await findLocalModelsNotInCloud(adapter);
+      setBusy(false);
+      if (check.models.length > 0) {
+        setSignOutCheck({ ...check, failures: [] });
+        return;
+      }
+    }
+    await doSignOut();
+  }, [mode, adapter, doSignOut]);
+
+  const handleUploadBeforeSignOut = useCallback(async () => {
+    if (!user || !signOutCheck || !(adapter instanceof FirestoreAdapter)) return;
+    setBusy(true);
+    const local = new LocalStorageAdapter();
+    const failures: UploadFailure[] = [];
+    for (const m of signOutCheck.models) {
+      const outcome = await uploadOneModel(local, adapter, localUserId, user.uid, m.modelId, m.title);
+      if (outcome.status === 'failed') failures.push(outcome);
+    }
+    const check = await findLocalModelsNotInCloud(adapter);
+    setSignOutCheck({ ...check, failures });
+    setBusy(false);
+  }, [user, signOutCheck, adapter, localUserId]);
 
   if (!isCloudAvailable) {
     return (
@@ -281,6 +337,22 @@ export default function StorageSection({ onClose }: StorageSectionProps = {}) {
           Uploaded {migration.uploaded} decision{migration.uploaded === 1 ? '' : 's'}
           {migration.skipped > 0 && `, skipped ${migration.skipped} existing`}.
         </div>
+      )}
+
+      {migration.status === 'done' && (
+        <UploadFailureList heading={FAILURE_HEADING_NOT_SWITCHED} failures={migration.failures} />
+      )}
+
+      {signOutCheck && (
+        <SignOutWarning
+          models={signOutCheck.models}
+          checked={signOutCheck.checked}
+          failures={signOutCheck.failures}
+          busy={busy}
+          onUpload={() => { void handleUploadBeforeSignOut(); }}
+          onSignOut={() => { void doSignOut(); }}
+          onCancel={() => setSignOutCheck(null)}
+        />
       )}
 
       {migration.status === 'error' && (

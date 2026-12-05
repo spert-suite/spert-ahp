@@ -8,6 +8,7 @@ import { clearLocalConsent } from './consent';
 import { runSignOutCleanup } from './signOutCleanupRegistry';
 import { bumpSynthesisGeneration } from './synthesisGeneration';
 import { HAS_UPLOADED_KEY } from '../storage/migration';
+import { clearConfirmedCloudIds, getConfirmedCloudIds } from '../storage/confirmedCloudIds';
 
 const ATTRIBUTION_KEY = 'ahp/exportAttribution';
 
@@ -63,7 +64,45 @@ export function clearLocalProjectData(): void {
   for (const k of keysToRemove) localStorage.removeItem(k);
 }
 
-export async function performSignOutWithCleanup(): Promise<void> {
+/**
+ * Remove only the local decisions whose ids are in `ids` (their per-model keys and their index rows), keeping every
+ * other local decision. v0.21.6, A-01 E, decision 11a.
+ */
+export function clearLocalModels(ids: ReadonlySet<string>): void {
+  if (ids.size === 0) return;
+  const keysToRemove: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith(MODELS_PREFIX)) continue;
+    const id = k.slice(MODELS_PREFIX.length).split('/')[0] ?? '';
+    if (ids.has(id)) keysToRemove.push(k);
+  }
+  for (const k of keysToRemove) localStorage.removeItem(k);
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(MODEL_INDEX_KEY) ?? '[]');
+    if (Array.isArray(parsed)) {
+      const kept = parsed.filter((e) => !ids.has((e as { modelId?: unknown } | null)?.modelId as string));
+      localStorage.setItem(MODEL_INDEX_KEY, JSON.stringify(kept));
+    }
+  } catch {
+    // An unreadable index is left as it is; the per-model keys above are already gone.
+  }
+}
+
+/**
+ * What a cloud-mode sign-out does with the decisions stored on this browser (v0.21.6, A-01 E):
+ * - `'all'`: delete every one. Only the person's own sign-out passes it (AuthContext's handleSignOut), and only after
+ *   Settings has warned them, named the decisions that are not in their cloud, and offered the upload (decision 11).
+ * - `'confirmedInCloud'` (the default, for the involuntary paths: a session revoked mid-use, a failed consent write, a
+ *   consent mismatch): delete only those whose ids were read from the server as being in this person's cloud during
+ *   this tab, and keep the rest, so the next signed-in load offers them for upload. Nothing read → nothing deleted.
+ *   Nobody can be warned on these paths (decision 11a: KEEP, William, 2026-12-05).
+ */
+export type LocalModelsOnSignOut = 'all' | 'confirmedInCloud';
+
+export async function performSignOutWithCleanup(
+  { localModels = 'confirmedInCloud' }: { localModels?: LocalModelsOnSignOut } = {},
+): Promise<void> {
   // G1: discard in-flight synthesis before clearing credentials.
   // Must be first so any in-flight runSynthesis awaits short-circuit
   // before the store is zeroed.
@@ -77,8 +116,13 @@ export async function performSignOutWithCleanup(): Promise<void> {
   // via the StorageContext registry callback.
   const storageMode = localStorage.getItem(STORAGE_MODE_KEY);
   if (storageMode === 'cloud') {
-    clearLocalProjectData();
+    if (localModels === 'all') {
+      clearLocalProjectData();
+    } else {
+      clearLocalModels(getConfirmedCloudIds() ?? new Set());
+    }
   }
+  clearConfirmedCloudIds();
   await runSignOutCleanup();
   if (auth) await firebaseSignOut(auth);
 }
