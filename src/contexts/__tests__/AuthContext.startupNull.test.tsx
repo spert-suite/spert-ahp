@@ -114,8 +114,10 @@ describe('the startup null auth event (R12(b), variant N)', () => {
     expect(localStorage.getItem('ahp/storageMode')).toBe('local');
     expect(localStorage.getItem('ahp/exportAttribution')).toBeNull();
     expect(localStorage.getItem('ahp/hasUploadedToCloud')).toBeNull();
-    expect(localStorage.getItem('ahp/modelIndex')).toBeNull();
-    expect(localStorage.getItem('ahp/models/m1/meta')).toBeNull();
+    // v0.21.6 (A-01 E, decision 11a: KEEP): m1 was never read from the server as being in the cloud, so a
+    // revoked session keeps it for the next signed-in load to offer (AuthContext.involuntaryKeep.test.tsx).
+    expect(localStorage.getItem('ahp/modelIndex')).not.toBeNull();
+    expect(localStorage.getItem('ahp/models/m1/meta')).toBe('{}');
     expect(sessionStorage.getItem(INVITE_KEY)).toBe('tok123');
   });
 });

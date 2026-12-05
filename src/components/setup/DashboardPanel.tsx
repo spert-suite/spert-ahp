@@ -10,6 +10,7 @@ import { useStorage } from '../../contexts/StorageContext';
 import { useDragReorder } from '../../hooks/useDragReorder';
 import { useImportState } from '../../hooks/useImportState';
 import ImportPreviewSection from './ImportPreviewSection';
+import LocalUploadOffer from './LocalUploadOffer';
 import HeadingRow from '../shell/HeadingRow';
 import { TrashIcon } from '../icons/TrashIcon';
 import { DragHandleIcon } from '../icons/DragHandleIcon';
@@ -210,6 +211,13 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened }: D
         >
           Cloud decisions are still loading — import will be available in a moment.
         </p>
+      )}
+      {mode === 'cloud' && (
+        <LocalUploadOffer
+          onUploaded={() => {
+            void ahpState.storage.listModels().then(setSavedModels);
+          }}
+        />
       )}
       {importState.importError && (
         <div

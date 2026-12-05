@@ -1,5 +1,22 @@
 # SPERT® AHP — Changelog
 
+## v0.21.6 (December 5, 2026)
+
+Uploading local decisions to the cloud now says which ones did not go up and why, and nothing is deleted from this browser at sign-out without a warning first.
+
+### Fixed
+- **A decision that fails to upload is now named, with the reason.** Uploading this browser's decisions to the cloud showed a green "Uploaded" message even when some had failed, switched to cloud storage, and never offered the upload again. While any decision fails, Settings now lists each by title with what went wrong, and storage stays local so you can try again.
+- **A decision saved only in this browser is no longer deleted at sign-out without a warning.** In cloud mode, Sign out removes the decisions this browser keeps. If any of them are not in your cloud account, Settings now names them first and offers to upload them; nothing is deleted until you choose "Sign out and delete them".
+- **Decisions this browser holds that are not in your cloud account are offered for upload.** In cloud mode, the Decisions page lists them by title, each with "Upload to my account" and "Keep on this browser". Nothing uploads unless you choose it, because on a shared computer they may be someone else's. This includes decisions made while signed out with cloud storage selected, which were never offered before.
+- **If your session ends unexpectedly, decisions never uploaded stay on this browser.** A revoked session or a failed sign-in step used to delete them along with the rest; now only those known to be in your cloud account are removed, and the others are offered for upload the next time you sign in.
+
+### Changed
+- **An uploaded decision now names only you as its owner.** If a decision on this browser was recorded under an earlier identity of this browser, it now becomes yours on upload, with your judgments, as importing a file already does. Judgments recorded under any other identity are kept but not counted.
+
+### Notes
+- A decision that is already in another account's cloud cannot be uploaded to yours: it is named, kept on this browser, and not offered again until the next page load. Export it to a file and import it to keep a copy.
+- Tests: 76 files and 699 tests before, 80 and 732 after. No dependency, Firestore or legal-document change. Exports carry the app version, now 0.21.6.
+
 ## v0.21.5 (December 4, 2026)
 
 A signed-out page load now leaves your settings and decisions alone, and an invitation link leaves you ready to see the shared decision once you sign in.

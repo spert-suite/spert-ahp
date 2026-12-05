@@ -52,6 +52,11 @@ vi.mock('../callables', () => ({
 // Import AFTER mocks
 import { performSignOutWithCleanup } from '../performSignOutWithCleanup';
 import {
+  clearConfirmedCloudIds,
+  getConfirmedCloudIds,
+  recordConfirmedCloudIds,
+} from '../../storage/confirmedCloudIds';
+import {
   getSynthesisGeneration,
   resetSynthesisGenerationForTests,
 } from '../synthesisGeneration';
@@ -145,13 +150,13 @@ describe('performSignOutWithCleanup', () => {
     errorSpy.mockRestore();
   });
 
-  it('E2a: clears local project data when signing out of cloud mode', async () => {
+  it("E2a: the person's own sign-out ('all') clears local project data when signing out of cloud mode", async () => {
     localStorage.setItem('ahp/storageMode', 'cloud');
     localStorage.setItem('ahp/modelIndex', JSON.stringify([{ modelId: 'm1', title: 'Test' }]));
     localStorage.setItem('ahp/models/m1/meta', JSON.stringify({ title: 'Test' }));
     localStorage.setItem('ahp/models/m1/structure', JSON.stringify({ criteria: [] }));
 
-    await performSignOutWithCleanup();
+    await performSignOutWithCleanup({ localModels: 'all' });
 
     expect(localStorage.getItem('ahp/modelIndex')).toBeNull();
     expect(localStorage.getItem('ahp/models/m1/meta')).toBeNull();
@@ -175,5 +180,70 @@ describe('performSignOutWithCleanup', () => {
     expect(getSynthesisGeneration()).toBe(0);
     await performSignOutWithCleanup();
     expect(getSynthesisGeneration()).toBe(1);
+  });
+});
+
+// v0.21.6 (A-01 E, decision 11a: KEEP, William, 2026-12-05): the involuntary paths (a revoked session,
+// a consent failure) call the cleanup with no argument. They delete only the local decisions read from the server as
+// being in this person's cloud, and keep the rest for the next signed-in load to offer.
+describe('performSignOutWithCleanup — never-uploaded decisions on an involuntary sign-out (11a)', () => {
+  function seed(id: string): void {
+    const index = JSON.parse(localStorage.getItem('ahp/modelIndex') ?? '[]') as unknown[];
+    index.push({ modelId: id, title: id });
+    localStorage.setItem('ahp/modelIndex', JSON.stringify(index));
+    localStorage.setItem(`ahp/models/${id}/meta`, JSON.stringify({ title: id }));
+    localStorage.setItem(`ahp/models/${id}/structure`, '{}');
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    clearConfirmedCloudIds();
+    clearSignOutCleanupRegistry();
+    localStorage.setItem('ahp/storageMode', 'cloud');
+  });
+
+  it('keeps a decision not confirmed in the cloud and removes one that is', async () => {
+    seed('uploaded');
+    seed('never-uploaded');
+    recordConfirmedCloudIds(['uploaded', 'some-cloud-only-id']);
+
+    await performSignOutWithCleanup();
+
+    expect(localStorage.getItem('ahp/models/uploaded/meta')).toBeNull();
+    expect(localStorage.getItem('ahp/models/uploaded/structure')).toBeNull();
+    expect(localStorage.getItem('ahp/models/never-uploaded/meta')).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem('ahp/modelIndex')!)).toEqual([
+      { modelId: 'never-uploaded', title: 'never-uploaded' },
+    ]);
+  });
+
+  it('with no list read from the server, deletes nothing', async () => {
+    seed('a');
+    seed('b');
+
+    await performSignOutWithCleanup();
+
+    expect(localStorage.getItem('ahp/models/a/meta')).not.toBeNull();
+    expect(localStorage.getItem('ahp/models/b/meta')).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem('ahp/modelIndex')!)).toHaveLength(2);
+  });
+
+  it("'all' deletes every local decision, confirmed or not", async () => {
+    seed('uploaded');
+    seed('never-uploaded');
+    recordConfirmedCloudIds(['uploaded']);
+
+    await performSignOutWithCleanup({ localModels: 'all' });
+
+    expect(localStorage.getItem('ahp/modelIndex')).toBeNull();
+    expect(localStorage.getItem('ahp/models/never-uploaded/meta')).toBeNull();
+  });
+
+  it('forgets the confirmed list, so it never outlives the person it was read for', async () => {
+    recordConfirmedCloudIds(['x']);
+
+    await performSignOutWithCleanup();
+
+    expect(getConfirmedCloudIds()).toBeNull();
   });
 });

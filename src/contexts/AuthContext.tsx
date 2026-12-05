@@ -300,9 +300,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // User-initiated sign-out (path 1), which the Settings page's Sign out button (StorageSection) uses since v0.21.5. It
   // drops the pending invite token (WI-3 ruling R12), so the next person on this tab inherits no invitation;
   // performSignOutWithCleanup keeps it, because it also runs after a revoked session or a failed consent write.
+  // It deletes every decision stored on this browser in cloud mode ('all'): Settings warns first and names any that are
+  // not in the cloud (v0.21.6, A-01 E, decision 11). The involuntary paths above keep those (the cleanup's default).
   const handleSignOut = useCallback(async (): Promise<void> => {
     clearPendingInviteToken();
-    await performSignOutWithCleanup();
+    await performSignOutWithCleanup({ localModels: 'all' });
   }, []);
 
   return (
