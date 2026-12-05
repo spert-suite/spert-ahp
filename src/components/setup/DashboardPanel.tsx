@@ -22,13 +22,15 @@ interface DashboardPanelProps {
   ahpState: UseAHPReturn;
   userId: string;
   onDecisionOpened: () => void;
+  /** v0.21.7: "You left “‹name›”." after a Leave, until the next navigation. */
+  leftNotice?: string | null;
 }
 
 function yyyymmdd(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export default function DashboardPanel({ ahpState, userId, onDecisionOpened }: DashboardPanelProps) {
+export default function DashboardPanel({ ahpState, userId, onDecisionOpened, leftNotice }: DashboardPanelProps) {
   const { user } = useAuth();
   const { mode, cloudDataLoaded, setCloudDataLoaded } = useStorage();
   const [savedModels, setSavedModels] = useState<ModelIndexEntry[]>([]);
@@ -202,6 +204,12 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened }: D
   return (
     <>
       <HeadingRow toolbar={toolbar}>Decisions</HeadingRow>
+
+      {leftNotice && (
+        <p role="status" aria-live="polite" className="sf-below text-sm text-gray-700 dark:text-gray-300">
+          {leftNotice}
+        </p>
+      )}
 
       {mode === 'cloud' && !cloudDataLoaded && (
         <p

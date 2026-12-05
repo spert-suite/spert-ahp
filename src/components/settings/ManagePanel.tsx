@@ -26,9 +26,11 @@ function yyyymmdd(): string {
 
 interface ManagePanelProps {
   ahpState: UseAHPReturn;
+  /** v0.21.7: told the decision's name after a successful Leave. */
+  onLeft?: (name: string) => void;
 }
 
-export default function ManagePanel({ ahpState }: ManagePanelProps) {
+export default function ManagePanel({ ahpState, onLeft }: ManagePanelProps) {
   const { user } = useAuth();
   const { mode } = useStorage();
   const [isExporting, setIsExporting] = useState(false);
@@ -91,7 +93,7 @@ export default function ManagePanel({ ahpState }: ManagePanelProps) {
         </div>
       </div>
 
-      <SharingSection ahpState={ahpState} />
+      <SharingSection ahpState={ahpState} onLeft={onLeft} />
 
       {isOwner && mode === 'cloud' && (
         <div className="space-y-3">

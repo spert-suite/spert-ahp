@@ -4,6 +4,7 @@
 
 import { CURRENT_SCHEMA_VERSION, ERROR_CODES } from '../core/models/constants';
 import { getOrCreateWorkspaceId } from '../hooks/useSession';
+import { LeaveRefusal } from '../lib/leaveDecision';
 import type {
   StorageAdapter,
   ModelDoc,
@@ -324,6 +325,12 @@ export class LocalStorageAdapter implements StorageAdapter {
     const listKey = key('models', modelId, 'collaboratorList');
     const list = getJSON<string[]>(listKey) ?? [];
     setJSON(listKey, list.filter((id) => id !== userId));
+  }
+
+  async leaveModel(_modelId: string): Promise<void> {
+    // v0.21.7: a decision on this browser belongs to you; there is no one else's to leave, and the button is never
+    // offered in local storage. Refuse rather than delete anything.
+    throw new LeaveRefusal('owner');
   }
 
   // ─── Responses ──────────────────────────────────────────────────

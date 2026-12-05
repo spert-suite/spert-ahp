@@ -23,6 +23,14 @@ export function addConfirmedCloudId(id: string): void {
   if (confirmed) confirmed.add(id);
 }
 
+/**
+ * v0.21.7: a Leave takes the decision out of the person's cloud list. Without this, an involuntary sign-out later in
+ * the tab would treat a same-id local decision as safely in the cloud and delete it.
+ */
+export function forgetConfirmedCloudId(id: string): void {
+  if (confirmed) confirmed.delete(id);
+}
+
 /** A copy, or null when no list has been read from the server since the last sign-out. */
 export function getConfirmedCloudIds(): Set<string> | null {
   return confirmed ? new Set(confirmed) : null;

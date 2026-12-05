@@ -13,6 +13,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useStorage } from '../../contexts/StorageContext';
 import { useProfiles } from '../../hooks/useProfiles';
 import PendingInvitesList from './PendingInvitesList';
+import LeaveDecision from './LeaveDecision';
+import { LEAVE_SHARED_LINE } from '../../lib/leaveDecision';
 import type {
   UseAHPReturn,
   CollaboratorDoc,
@@ -22,9 +24,11 @@ import type {
 
 interface SharingSectionProps {
   ahpState: UseAHPReturn;
+  /** Told the decision's name after a successful Leave (v0.21.7), for the Decisions page's notice. */
+  onLeft?: (name: string) => void;
 }
 
-export default function SharingSection({ ahpState }: SharingSectionProps) {
+export default function SharingSection({ ahpState, onLeft }: SharingSectionProps) {
   const { user } = useAuth();
   const { mode } = useStorage();
   const [collabs, setCollabs] = useState<CollaboratorDoc[]>([]);
@@ -101,8 +105,29 @@ export default function SharingSection({ ahpState }: SharingSectionProps) {
         ? 'owner'
         : 'not-owner';
 
+  // v0.21.7 (A-01 C): Leave decision, offered to a member who is not the `owner` FIELD. Not "not the role 'owner'":
+  // someone whose entry says 'owner' without being the owner can still remove their own key, so they get it too
+  // (below the owner panel they are shown today). `membership` is null in local storage, so it is never offered there.
+  const membership = ahpState.membership;
+  const canLeave =
+    membership !== null &&
+    Object.prototype.hasOwnProperty.call(membership.members, user.uid) &&
+    membership.owner !== user.uid;
+  const leave = canLeave ? (
+    <LeaveDecision title={ahpState.model?.title} onLeave={ahpState.leaveModel} onLeft={onLeft} />
+  ) : null;
+
   if (ownerStatus === 'loading') return null;
-  if (ownerStatus === 'not-owner') return null;
+  if (ownerStatus === 'not-owner') {
+    if (!leave) return null;
+    return (
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">Sharing</h3>
+        <p className="text-xs text-gray-500 dark:text-gray-400">{LEAVE_SHARED_LINE}</p>
+        {leave}
+      </div>
+    );
+  }
   if (ownerStatus === 'error') {
     return (
       <div className="space-y-3">
@@ -422,6 +447,8 @@ export default function SharingSection({ ahpState }: SharingSectionProps) {
           onRevoke={handleRevokeInvite}
         />
       )}
+
+      {leave}
     </div>
   );
 }

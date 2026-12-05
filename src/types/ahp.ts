@@ -371,6 +371,13 @@ export interface StorageAdapter {
    * Local-mode is a no-op stub (sharing is cloud-only).
    */
   removeCollaborator(modelId: string, userId: string): Promise<void>;
+  /**
+   * Leave a decision someone shared with you (v0.21.7, A-01 C): remove your own `members` key, and your own
+   * `collaborators[]` entry when exactly one is stored, and nothing else. Rejects with `LeaveRefusal` when the
+   * signed-in person is the owner or not a member; otherwise with the Firestore error. Never deletes the decision.
+   * Local-mode throws: there is nothing to leave.
+   */
+  leaveModel(modelId: string): Promise<void>;
   getResponse(modelId: string, userId: string): Promise<ResponseDoc | null>;
   createResponse(modelId: string, responseDoc: ResponseDoc): Promise<void>;
   updateResponse(modelId: string, userId: string, partial: Partial<ResponseDoc>): Promise<void>;
@@ -434,6 +441,16 @@ export interface AHPState {
   synthesis: SynthesisBundle | null;
   loading: boolean;
   error: string | null;
+  /**
+   * The open decision's `owner` and `members`, from the cloud subscription (v0.21.7). Null in local mode and until
+   * the first snapshot. The Leave button is gated on it: it is the `owner` FIELD, not anyone's role, that decides.
+   */
+  membership: DecisionMembership | null;
+}
+
+export interface DecisionMembership {
+  owner: string;
+  members: Record<string, CollaboratorRole>;
 }
 
 export interface AHPActions {
@@ -445,6 +462,8 @@ export interface AHPActions {
   runSynthesis: () => Promise<void>;
   closeModel: () => void;
   deleteModel: () => Promise<void>;
+  /** Leave the open decision (v0.21.7). Rejects, changing nothing locally, when the Leave is refused. */
+  leaveModel: () => Promise<void>;
   storage: StorageAdapter;
 }
 
@@ -461,6 +480,7 @@ export type AHPAction =
   | { type: 'SET_LOADING'; payload: boolean }
   | { type: 'SET_ERROR'; payload: string }
   | { type: 'UPDATE_MODEL'; payload: Partial<ModelDoc> }
+  | { type: 'SET_MEMBERSHIP'; payload: DecisionMembership | null }
   | { type: 'RESET' };
 
 // ─── Validation ──────────────────────────────────────────────

@@ -13,6 +13,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.21.7',
+    date: '2026-12-05',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'You can now leave a decision someone shared with you. Open it, go to Manage, and choose “Leave decision” under Sharing. After you confirm, the decision disappears from your list and you can no longer open it. Its owner can add you back at any time, without asking you.',
+          'If a Leave is refused, you are told, and nothing changes. The message names the decision and the reason, for example that the server refused it or could not be reached.',
+        ],
+      },
+      {
+        title: 'Notes',
+        items: [
+          'Only people the decision was shared with see the button: never its owner, and never in local storage. Your judgments stay in the decision, as they do when an owner removes someone.',
+          'Tests: 80 files and 732 tests before, 85 and 774 after. No dependency, Firestore or legal-document change. Exports carry the app version, now 0.21.7.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.21.6',
     date: '2026-12-05',
     sections: [

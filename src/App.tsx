@@ -26,6 +26,7 @@ import { useAHP } from './hooks/useAHP';
 import { useTheme } from './hooks/useTheme';
 import { useStorage } from './contexts/StorageContext';
 import { registerSignOutCleanup } from './lib/signOutCleanupRegistry';
+import { leftNotice as leftNoticeText } from './lib/leaveDecision';
 
 type Page = TabName | 'Changelog';
 
@@ -39,7 +40,14 @@ function decisionHeading(modelId: string | null | undefined, title: string | und
 }
 
 export default function App() {
-  const [activePage, setActivePage] = useState<Page>('Decisions');
+  const [activePage, setActivePageState] = useState<Page>('Decisions');
+  // v0.21.7: "You left “‹name›”." on the Decisions page after a Leave. It goes at the next navigation the person makes;
+  // App's own fall-back to Decisions (below) uses setActivePageState, so the Leave's return keeps it.
+  const [leftNotice, setLeftNotice] = useState<string | null>(null);
+  const setActivePage = (page: Page) => {
+    setLeftNotice(null);
+    setActivePageState(page);
+  };
   const userId = useUserId();
   const ahpState = useAHP(userId);
   const { mode } = useStorage();
@@ -78,7 +86,7 @@ export default function App() {
   useEffect(() => {
     const prev = prevModelIdRef.current;
     if (prev && !ahpState.modelId && (activePage === 'Manage' || activePage === 'Decision')) {
-      setActivePage('Decisions');
+      setActivePageState('Decisions');
     }
     prevModelIdRef.current = ahpState.modelId;
   }, [ahpState.modelId, activePage]);
@@ -91,7 +99,14 @@ export default function App() {
   const renderContent = () => {
     switch (activePage) {
       case 'Decisions':
-        return <DashboardPanel ahpState={ahpState} userId={userId} onDecisionOpened={() => setActivePage('Decision')} />;
+        return (
+          <DashboardPanel
+            ahpState={ahpState}
+            userId={userId}
+            onDecisionOpened={() => setActivePage('Decision')}
+            leftNotice={leftNotice}
+          />
+        );
       case 'Decision':
         return ahpState.modelId
           ? <DecisionPanel ahpState={ahpState} />
@@ -114,7 +129,7 @@ export default function App() {
       case 'Results':
         return <ResultsPanel ahpState={ahpState} userId={userId} />;
       case 'Manage':
-        return <ManagePanel ahpState={ahpState} />;
+        return <ManagePanel ahpState={ahpState} onLeft={(name) => setLeftNotice(leftNoticeText(name))} />;
       case 'Settings':
         return <GlobalSettingsPanel />;
       case 'About':
