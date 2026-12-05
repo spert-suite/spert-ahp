@@ -105,6 +105,12 @@ export interface ModelIndexEntry {
   order?: number;
   /** Current user's role for this model. Always 'owner' in local mode. */
   role: CollaboratorRole;
+  /**
+   * v0.21.8: the cloud document's `owner` field, when it is a string ('' included: the admin tool's hold writes it).
+   * It decides the tile's corner icon: Delete for the owner, Leave for any other member. Never set in local storage,
+   * and never exported: exports read each decision by id, not this index.
+   */
+  owner?: string;
 }
 
 // ─── Math Results ────────────────────────────────────────────
@@ -462,8 +468,11 @@ export interface AHPActions {
   runSynthesis: () => Promise<void>;
   closeModel: () => void;
   deleteModel: () => Promise<void>;
-  /** Leave the open decision (v0.21.7). Rejects, changing nothing locally, when the Leave is refused. */
-  leaveModel: () => Promise<void>;
+  /**
+   * Leave a decision (v0.21.7): the open one, or since v0.21.8 any decision by id (the dashboard tile). Rejects,
+   * changing nothing locally, when the Leave is refused.
+   */
+  leaveModel: (modelId?: string) => Promise<void>;
   storage: StorageAdapter;
 }
 

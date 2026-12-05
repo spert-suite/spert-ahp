@@ -70,6 +70,25 @@ describe('dashboard list (listModels)', () => {
   });
 });
 
+describe('dashboard list: the owner field (v0.21.8)', () => {
+  it('carries a string owner, the empty one (the admin hold) included, and drops anything else', async () => {
+    const docs = [
+      snap('a', { ...good, owner: 'someone' }),
+      snap('b', { ...good, owner: '' }),
+      snap('c', { ...good, owner: 42 }),
+      snap('d', good), // no owner field at all
+    ];
+    getDocsMock.mockResolvedValue({ forEach: (fn: (s: unknown) => void) => docs.forEach(fn) });
+    const entries = await new FirestoreAdapter(UID).listModels();
+    const owner = (id: string) => entries.find((e) => e.modelId === id)?.owner;
+    expect(owner('a')).toBe('someone');
+    expect(owner('b')).toBe('');
+    expect(owner('c')).toBeUndefined();
+    expect(owner('d')).toBeUndefined();
+    dismissGuardedLoad('b'); dismissGuardedLoad('c'); dismissGuardedLoad('d');
+  });
+});
+
 describe('opening a model (getModel) and the live listener (subscribeModel)', () => {
   it('opens a hostile model with the damage set aside, and raises the notice', async () => {
     getDocMock.mockResolvedValue(snap('h', hostile));
