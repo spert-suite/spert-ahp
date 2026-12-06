@@ -78,7 +78,9 @@ describe('T6: the kinds of sign-out', () => {
     fireEvent.focus(title);
     fireEvent.change(title, { target: { value: 'Plan, edited by Ana' } });
     fake.log = [];
-    seedAcceptance('ben');
+    // Ben signed in in another tab, which recorded his acceptance and set its pending write; the record is not written
+    // yet. A change of person must keep both (never step 4), or Ben's Terms check would find no record.
+    localStorage.setItem('ahp/tos-write-pending', 'ben');
     await act(async () => emitAuth(makeUser('ben')));
     await flush();
     expect(screen.queryByText(ELSEWHERE)).toBeNull();
