@@ -40,7 +40,8 @@ describe('the crash screen', () => {
     );
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Something went wrong');
     expect(screen.getByRole('alert').querySelector('p')!.innerHTML).toBe(
-      'SPERT<span class="sf-mark">®</span> AHP could not display this page. Reload to try again.',
+      // v0.23.1: a ® in running text is scaled to its line (.ahp-mark-inline, index.css).
+      'SPERT<span class="sf-mark ahp-mark-inline">®</span> AHP could not display this page. Reload to try again.',
     );
     expect(document.querySelector('[data-sf="app"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
