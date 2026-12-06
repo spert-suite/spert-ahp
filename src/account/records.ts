@@ -21,6 +21,25 @@ export function itemPrefix(browserId: string): string {
   return `ahp/models/${browserId}/`;
 }
 
+// ── Ids (D9) ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** 16 random hex characters from the platform's CSPRNG (never Math.random: an account id must not be guessable). */
+function randomHex(): string {
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** A new account id for an upload (D9), in AHP's `model-<time>-<random>` shape. */
+export function mintAccountId(): string {
+  return `model-${Date.now()}-${randomHex()}`;
+}
+
+/** An id for a held change. */
+export function mintHeldId(): string {
+  return `h-${Date.now()}-${randomHex()}`;
+}
+
 // ── Content fingerprint (§7.1) ──────────────────────────────────────────────────────────────────────────────────
 
 /** cyrb53: a fast 53-bit string hash. Content equality, not security: it decides only whether a copy was edited. */

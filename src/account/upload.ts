@@ -4,7 +4,6 @@
 
 import { LocalStorageAdapter } from '../storage/LocalStorageAdapter';
 import type { FirestoreAdapter } from '../storage/FirestoreAdapter';
-import { generateModelId } from '../storage/importModel';
 import type { AHPExportBundle, CollaboratorDoc, ModelIndexEntry, ResponseDoc } from '../types/ahp';
 import {
   fingerprint,
@@ -12,6 +11,7 @@ import {
   getHeld,
   getRecord,
   listHeld,
+  mintAccountId,
   listRecords,
   putRecord,
   removeHeld,
@@ -159,7 +159,7 @@ export function moveOne(uid: string, cloud: FirestoreAdapter, c: Candidate, loca
       }
       if (!source) return { status: 'failed', key: c.key, title: c.title, reason: 'unreadable' };
       putRecord(uid, c.key, {
-        accountId: generateModelId(),
+        accountId: mintAccountId(),
         at: Date.now(),
         fp,
         state: 'pending',

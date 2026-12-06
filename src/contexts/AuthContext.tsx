@@ -31,7 +31,7 @@ import {
   settlePendingWrites,
   snapshotOpenDecision,
 } from '../account/pendingWrites';
-import { putHeld } from '../account/records';
+import { mintHeldId, putHeld } from '../account/records';
 import { setCurrentUidSource } from '../account/session';
 import { forgetAccountAttribution } from '../account/attribution';
 import { AHP_WORDS } from '../account/words';
@@ -150,7 +150,7 @@ function holdUnsent(uid: string): boolean {
   if (!snap) return false;
   const own = snap.bundle.collaborators.find((c) => c.userId === uid);
   putHeld(uid, {
-    heldId: `h-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    heldId: mintHeldId(),
     sourceId: snap.modelId,
     title: snap.bundle.meta.title,
     shared: !own || own.role !== 'owner',
