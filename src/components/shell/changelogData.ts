@@ -39,7 +39,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         title: 'Notes',
         items: [
           'Your first visit after this release, if you used local storage while signed in, opens the list of this browser\'s decisions once, so you can move the ones that are yours.',
-          'Internal: AHP adopts the suite\'s account contract, version 5, and its shared module (version 2). Tests: 88 files and 813 tests before, 95 and 816 after. No dependency, Firestore rule or legal-document change. Exports carry the app version, now 0.23.0.',
+          'Internal: AHP adopts the suite\'s account contract, version 5, and its shared module (version 2). Tests: 88 files and 813 tests before, 96 and 817 after. No dependency, Firestore rule or legal-document change. Exports carry the app version, now 0.23.0.',
         ],
       },
     ],
