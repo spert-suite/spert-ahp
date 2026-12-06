@@ -1,5 +1,26 @@
 # SPERT® AHP — Changelog
 
+## v0.23.0 (December 6, 2026)
+
+Signing in now means your account: signed in, SPERT® AHP shows the decisions in your account; signed out, it shows the decisions saved in this browser.
+
+### Changed
+- **Signing in now means your account.** There is no longer a choice between local and cloud storage. Signed in, you see and save the decisions in your account; signed out, you see the decisions saved in this browser.
+- **Nothing is deleted from this browser when you sign out.** The decisions saved here stay here, and signing out shows them again.
+- **The account button opens a small Account window,** with sign-in, sign-out, and the decisions in this browser that aren't in your account. Settings no longer has a Cloud Storage section.
+- **Moving decisions into your account is your choice, one tick at a time.** Nothing is ticked at first. A moved decision becomes a new decision in your account, and you can keep a copy in this browser.
+- **Export Attribution is kept in your account while you are signed in.** Signed out, Settings shows the name and identifier saved in this browser, as before.
+- **Decisions this browser already uploaded show “Copy · changes here don't reach your account” when you are signed out.** They are no longer offered for upload to the account they are already in.
+
+### Added
+- **If some changes haven't reached your account when you sign out, you are asked:** stay signed in, keep them in this browser for your account, or sign out anyway.
+- **If your account can't be reached, AHP says so and keeps trying,** instead of showing an empty list.
+- **The same sign-in error messages everywhere,** including on the invitation banner.
+
+### Notes
+- Your first visit after this release, if you used local storage while signed in, opens the list of this browser's decisions once, so you can move the ones that are yours.
+- Internal: AHP adopts the suite's account contract, version 5, and its shared module (version 2). Tests: 88 files and 813 tests before, 95 and 814 after. No dependency, Firestore rule or legal-document change. Exports carry the app version, now 0.23.0.
+
 ## v0.22.0 (December 5, 2026)
 
 The app now counts page visits with Vercel Web Analytics, as Privacy Policy 1.5 §2.8 describes.
