@@ -4,7 +4,7 @@
 
 import type { MouseEvent } from 'react';
 import { HeaderThemeToggle } from './ThemeToggle';
-import AuthChip from './AuthChip';
+import AccountChip from './AccountChip';
 
 /*
  * The frame's brand row (FRAME26, contract §3): a 56 px band on the page ground, in the shared 1600 px column.
@@ -35,11 +35,10 @@ import AuthChip from './AuthChip';
  */
 
 interface AppHeaderProps {
-  onOpenSettings: () => void;
   onNavigateHome: () => void;
 }
 
-export default function AppHeader({ onOpenSettings, onNavigateHome }: AppHeaderProps) {
+export default function AppHeader({ onNavigateHome }: AppHeaderProps) {
   const handleBrandClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -69,7 +68,7 @@ export default function AppHeader({ onOpenSettings, onNavigateHome }: AppHeaderP
         <p className="sf-tagline" data-sf="tagline">Decision-making with the Analytic Hierarchy Process</p>
         <div className="sf-utils" data-sf="utils">
           <HeaderThemeToggle />
-          <AuthChip onOpenSettings={onOpenSettings} />
+          <AccountChip />
         </div>
       </div>
     </header>

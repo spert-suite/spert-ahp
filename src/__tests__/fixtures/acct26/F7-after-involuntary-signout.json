@@ -1,0 +1,85 @@
+{
+  "name": "F7-after-involuntary-signout",
+  "description": "Revoked session ('confirmedInCloud'): the uploaded copy deleted, the other kept.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567121008-jjvxph\",\"title\":\"Never uploaded\",\"status\":\"setup\",\"createdAt\":1796567121008,\"order\":1,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567121008-jjvxph/collaboratorList": "[\"user-1796567120995-475fop\"]",
+    "ahp/models/model-1796567121008-jjvxph/collaborators/user-1796567120995-475fop": "{\"userId\":\"user-1796567120995-475fop\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567121008-jjvxph/meta": "{\"title\":\"Never uploaded\",\"goal\":\"Goal of Never uploaded\",\"createdBy\":\"user-1796567120995-475fop\",\"createdAt\":1796567121008,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567120995-475fop\",\"configuredAt\":1796567121008},\"publishedSynthesisId\":null,\"_originRef\":\"574c6be3-7f55-4742-8b86-42730c99d525\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567121008,\"actor\":\"user-1796567120995-475fop\"}]}",
+    "ahp/models/model-1796567121008-jjvxph/responseList": "[\"user-1796567120995-475fop\"]",
+    "ahp/models/model-1796567121008-jjvxph/responses/user-1796567120995-475fop": "{\"userId\":\"user-1796567120995-475fop\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567121008,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567121008-jjvxph/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567120995-475fop",
+    "ahp/storageMode": "local",
+    "ahp/suppressLocalStorageWarning": "true",
+    "ahp/workspaceId": "574c6be3-7f55-4742-8b86-42730c99d525",
+    "spert_firstRun_seen": "true",
+    "spert-theme": "dark"
+  },
+  "session": {},
+  "account": {
+    "spertahp_projects/model-1796567120998-iep5va": {
+      "owner": "uid-u",
+      "members": {
+        "uid-u": "owner"
+      },
+      "title": "Uploaded",
+      "goal": "Goal of Uploaded",
+      "createdBy": "uid-u",
+      "createdAt": 1796567120998,
+      "updatedAt": "2026-12-06T14:25:21.000Z",
+      "status": "setup",
+      "completionTier": 4,
+      "synthesisStatus": null,
+      "disagreementConfig": {
+        "preset": "standard",
+        "thresholds": {
+          "agreement": 0.15,
+          "mild": 0.35
+        },
+        "configuredBy": "user-1796567120995-475fop",
+        "configuredAt": 1796567120998
+      },
+      "publishedSynthesisId": null,
+      "criteria": [],
+      "alternatives": [],
+      "structureVersion": 0,
+      "collaborators": [
+        {
+          "userId": "uid-u",
+          "role": "owner",
+          "isVoting": true
+        }
+      ],
+      "responses": {
+        "uid-u": {
+          "userId": "uid-u",
+          "status": "in_progress",
+          "criteriaMatrix": {},
+          "alternativeMatrices": {},
+          "cr": {},
+          "lastModifiedAt": 1796567120998,
+          "structureVersionAtSubmission": 0
+        }
+      },
+      "synthesis": null,
+      "order": 0,
+      "_originRef": "574c6be3-7f55-4742-8b86-42730c99d525",
+      "_changeLog": [
+        {
+          "action": "created",
+          "timestamp": 1796567120998,
+          "actor": "uid-u"
+        },
+        {
+          "action": "uploaded",
+          "timestamp": 1796567121000,
+          "actor": "uid-u"
+        }
+      ],
+      "schemaVersion": 1
+    }
+  }
+}

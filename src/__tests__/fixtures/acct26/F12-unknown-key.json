@@ -1,0 +1,20 @@
+{
+  "name": "F12-unknown-key",
+  "description": "A key no release of AHP before v0.23.0 wrote: unidentified (I1).",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/futureFeature": "{\"v\":1}",
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567121020-v1nf0k\",\"title\":\"Laptop\",\"status\":\"setup\",\"createdAt\":1796567121020,\"order\":0,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567121020-v1nf0k/collaboratorList": "[\"user-1796567121020-1f7k3s\"]",
+    "ahp/models/model-1796567121020-v1nf0k/collaborators/user-1796567121020-1f7k3s": "{\"userId\":\"user-1796567121020-1f7k3s\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567121020-v1nf0k/meta": "{\"title\":\"Laptop\",\"goal\":\"Goal of Laptop\",\"createdBy\":\"user-1796567121020-1f7k3s\",\"createdAt\":1796567121020,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567121020-1f7k3s\",\"configuredAt\":1796567121020},\"publishedSynthesisId\":null,\"_originRef\":\"17193cc5-6106-4ca6-99a9-57c3921e0465\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567121020,\"actor\":\"user-1796567121020-1f7k3s\"}]}",
+    "ahp/models/model-1796567121020-v1nf0k/responseList": "[\"user-1796567121020-1f7k3s\"]",
+    "ahp/models/model-1796567121020-v1nf0k/responses/user-1796567121020-1f7k3s": "{\"userId\":\"user-1796567121020-1f7k3s\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567121020,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567121020-v1nf0k/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567121020-1f7k3s",
+    "ahp/workspaceId": "17193cc5-6106-4ca6-99a9-57c3921e0465"
+  },
+  "session": {},
+  "account": {}
+}

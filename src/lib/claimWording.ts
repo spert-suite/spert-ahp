@@ -56,14 +56,6 @@ export function listNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/**
- * Outcome 1's hint in local storage mode (WI-3 ruling R13): a claimed decision lives in the cloud, so a local-mode
- * list does not show it. "Cloud Storage" is the Settings page's own heading for the setting (GlobalSettingsPanel).
- */
-export function claimedLocalHint(count: number): string {
-  return `Switch to Cloud Storage in Settings to view ${count > 1 ? 'them' : 'it'}.`;
-}
-
 /** Outcome 2: rows were claimed, none of them for this app. `apps` are display names, de-duplicated in claim order. */
 export function claimedElsewhereMessage(apps: readonly string[]): string {
   const where = listNames(apps);

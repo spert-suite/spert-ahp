@@ -1,0 +1,113 @@
+// Copyright (C) 2026 William W. Davis, MSPM, PMP. All rights reserved.
+// Licensed under the GNU General Public License v3.0.
+// See LICENSE file in the project root for full license text.
+
+/**
+ * ACCT26 T6, §8: the four paths. By choice: no "signed out elsewhere" notice. Terms changed: its notice, but not when a
+ * pending acceptance write is present. A change of person: no notice; the second person is signed in with the hint and
+ * their acceptance in place; the first person's unsent edit is held for the first person only and never sent under
+ * the second's session. Not started by this page: its notice. A cold load never shows one.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+
+vi.mock('firebase/firestore', async () => (await import('../fakes/fakeFirestore')).firestoreModule);
+vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authModule);
+vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
+vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
+
+import { emitAuth, chip, flush, freshPage, makeUser, mountApp, openTile, restore, seedAccountDecision, seedAcceptance, seedAdopted, signInInteractive, signOutViaDialog, decisionOrSettingsWrites } from './harness';
+import { fake, seedDoc } from '../fakes/fakeFirestore';
+import { signedOutAnnouncement, signedOutElsewhereNotice, termsSignOutNotice } from '../../lib/spert-account';
+import { AHP_WORDS } from '../../account/words';
+
+beforeEach(freshPage);
+afterEach(() => vi.unstubAllGlobals());
+
+const ELSEWHERE = signedOutElsewhereNotice(AHP_WORDS);
+const TERMS = termsSignOutNotice(AHP_WORDS);
+
+async function signedIn(uid = 'ana'): Promise<void> {
+  seedAdopted('cloud');
+  seedAccountDecision('acct-1', 'Plan', uid, { ben: 'editor' });
+  seedAcceptance(uid);
+  mountApp();
+  await flush();
+  await signInInteractive(makeUser(uid));
+  await flush();
+}
+
+describe('T6: the kinds of sign-out', () => {
+  it('by choice: signed out, announced, and no "signed out elsewhere" notice (even when Firebase reports it twice)', async () => {
+    await signedIn();
+    await signOutViaDialog();
+    await act(async () => emitAuth(null));
+    await flush();
+    expect(screen.queryByText(ELSEWHERE)).toBeNull();
+    expect(document.querySelector('[data-account-announcement]')?.textContent).toBe(signedOutAnnouncement(AHP_WORDS));
+    expect(chip().getAttribute('aria-label')).toBe('Sign in');
+  });
+
+  it('the Terms changed: signed out with the Terms notice', async () => {
+    seedAdopted('cloud');
+    seedDoc('users/ana', { tosVersion: '01-01-2020' });
+    localStorage.setItem('ahp/acct/hint', '1');
+    mountApp();
+    await restore(makeUser('ana'));
+    await flush();
+    expect(screen.getByText(TERMS)).toBeTruthy();
+    expect(chip().getAttribute('aria-label')).toBe('Sign in');
+  });
+
+  it('…but not when this browser holds a pending acceptance write for that account', async () => {
+    seedAdopted('cloud');
+    seedDoc('users/ana', { tosVersion: '01-01-2020' });
+    localStorage.setItem('ahp/acct/hint', '1');
+    localStorage.setItem('ahp/tos-write-pending', 'ana');
+    mountApp();
+    await restore(makeUser('ana'));
+    await flush();
+    expect(screen.queryByText(TERMS)).toBeNull();
+    expect(chip().getAttribute('aria-label')).toBe('Signed in as Person. Open account.');
+  });
+
+  it('a change of person: no notice; the second is signed in with hint and acceptance; the first’s edit is held for the first only', async () => {
+    await signedIn('ana');
+    await openTile('Plan');
+    const title = screen.getByLabelText('Title');
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: 'Plan, edited by Ana' } });
+    fake.log = [];
+    // Ben signed in in another tab, which recorded his acceptance and set its pending write; the record is not written
+    // yet. A change of person must keep both (never step 4), or Ben's Terms check would find no record.
+    localStorage.setItem('ahp/tos-write-pending', 'ben');
+    await act(async () => emitAuth(makeUser('ben')));
+    await flush();
+    expect(screen.queryByText(ELSEWHERE)).toBeNull();
+    expect(chip().getAttribute('aria-label')).toBe('Signed in as Person. Open account.');
+    expect(localStorage.getItem('ahp/acct/hint')).toBe('1');
+    expect(localStorage.getItem('ahp/tos-accepted-version')).not.toBeNull();
+    const held = Object.keys(localStorage).filter((k) => k.startsWith('ahp/acct/held/'));
+    expect(held.length).toBe(1);
+    expect(held[0]!.startsWith('ahp/acct/held/ana/')).toBe(true);
+    expect(JSON.parse(localStorage.getItem(held[0]!)!).bundle.meta.title).toBe('Plan, edited by Ana');
+    expect(decisionOrSettingsWrites()).toEqual([]);
+  });
+
+  it('not started by this page (another tab, a revoked token): the notice', async () => {
+    await signedIn();
+    await act(async () => emitAuth(null));
+    await flush();
+    expect(screen.getByText(ELSEWHERE)).toBeTruthy();
+  });
+
+  it('a cold load never shows one', async () => {
+    seedAdopted('cloud');
+    mountApp();
+    await act(async () => emitAuth(null));
+    await flush();
+    expect(screen.queryByText(ELSEWHERE)).toBeNull();
+    expect(screen.queryByText(TERMS)).toBeNull();
+    cleanup();
+  });
+});

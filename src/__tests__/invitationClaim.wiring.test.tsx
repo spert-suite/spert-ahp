@@ -3,13 +3,14 @@
 // See LICENSE file in the project root for full license text.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { authValue, storageValue } from './contextValues';
 import type { ReactNode } from 'react';
 import type { User } from 'firebase/auth';
 import { act, renderHook } from '@testing-library/react';
 
 // v0.21.3 (WI-3). Two wirings, each with only the edges mocked:
 //   1. Condition 9: the REAL claim module, the callable mocked, drives the REAL hook to `claimed` and to `failed`.
-//   2. Condition 16 (ruling R12): the REAL AuthProvider and the REAL performSignOutWithCleanup. The startup
+//   2. Condition 16 (ruling R12): the REAL AuthProvider and its sign-out steps (ACCT26: no cleanup deletes the key). The startup
 //      onAuthStateChanged(null) of a signed-out load fires first, as it does in every browser, and the invite key
 //      must survive it so the claim's answer, after sign-in, still reaches `claimed`. Until v0.21.3 that startup
 //      cleanup removed the key a few milliseconds after the invite link captured it.
@@ -57,14 +58,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 function storage({ children }: { children: ReactNode }) {
   return (
     <StorageContext.Provider
-      value={{
-        adapter: new LocalStorageAdapter(),
-        mode: 'local',
-        isCloudAvailable: false,
-        switchMode: () => {},
-        cloudDataLoaded: true,
-        setCloudDataLoaded: () => {},
-      }}
+      value={storageValue(new LocalStorageAdapter(), { isCloudAvailable: false })}
     >
       {children}
     </StorageContext.Provider>
@@ -90,16 +84,7 @@ describe('condition 9: the real claim module drives the real hook', () => {
     return renderHook(() => useInvitationLanding(), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <AuthContext.Provider
-          value={{
-            user: invitee,
-            loading: false,
-            firebaseAvailable: true,
-            signInError: null,
-            clearSignInError: () => {},
-            signInWithGoogle: async () => {},
-            signInWithMicrosoft: async () => {},
-            signOut: async () => {},
-          }}
+          value={authValue({ user: invitee, firebaseAvailable: true })}
         >
           {storage({ children })}
         </AuthContext.Provider>

@@ -8,7 +8,6 @@ import {
   APP_NAMES_BY_APP_ID,
   appDisplayName,
   listNames,
-  claimedLocalHint,
   claimedElsewhereMessage,
   claimNoneMessage,
   claimErrorMessage,
@@ -16,7 +15,7 @@ import {
   CLAIM_TIMEOUT_MESSAGE,
 } from '../claimWording';
 
-// The claim wording (v0.21.3, WI-3): plan §3.4 with R4, verbatim, and R13's local-mode hint.
+// The claim wording (v0.21.3, WI-3): plan §3.4 with R4, verbatim. R13's local-mode hint went with storage modes (ACCT26, v0.23.0).
 const TEMPORARY =
   'A temporary problem stopped the invitation from being accepted. Open the link from your invitation email to try again — the invitation is still pending.';
 
@@ -48,11 +47,6 @@ describe('claimWording', () => {
     expect(listNames(['A'])).toBe('A');
     expect(listNames(['A', 'B'])).toBe('A and B');
     expect(listNames(['A', 'B', 'C'])).toBe('A, B and C');
-  });
-
-  it('local-mode hint: "it" for one decision, "them" for several (R13)', () => {
-    expect(claimedLocalHint(1)).toBe('Switch to Cloud Storage in Settings to view it.');
-    expect(claimedLocalHint(2)).toBe('Switch to Cloud Storage in Settings to view them.');
   });
 
   it('outcome 2, one app and several', () => {

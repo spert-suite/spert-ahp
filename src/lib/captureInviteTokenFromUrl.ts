@@ -8,10 +8,9 @@ export const INVITE_SESSION_KEY = 'spert:pendingInviteToken';
 export const INVITE_QUERY_PARAM = 'invite';
 
 /**
- * Drops the pending invite token. Called by AuthContext's handleSignOut, which the Settings page's Sign out button uses
- * since v0.21.5 (WI-3 ruling R12), so the next person on this tab inherits no invitation. Never from
- * performSignOutWithCleanup, which also runs after a revoked session or a failed consent write, when the invitee will
- * sign in again.
+ * Drops the pending invite token (ACCOUNT-CONTRACT §10; WI-3 ruling R12): at a sign-out by choice and at a change of
+ * person, so the next person on this tab inherits no invitation. The other kinds of sign-out (a changed Terms, a sign-out
+ * this page did not start) and "Continue without signing in" keep it, so the invitee can sign in again.
  */
 export function clearPendingInviteToken(): void {
   try {

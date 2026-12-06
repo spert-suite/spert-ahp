@@ -4,6 +4,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { registerSignOutCleanup } from '../lib/signOutCleanupRegistry'; // Pass 4
+import { registerFlushParticipant } from '../account/pendingWrites';
 import { llsmWeights, checkConnectivity, buildMatrix, comparisonsWithin } from '../core/math/matrix';
 import { consistencyRatio } from '../core/math/consistency';
 import { principalEigenvector } from '../core/math/eigenvector';
@@ -203,6 +204,18 @@ export function useMatrix({
     });
     return deregister;
   }, []);
+
+  // ACCT26 (ACCOUNT-CONTRACT §8.1): a pending debounce is one of the three kinds of pending write. A sign-out by choice
+  // saves it and waits for it; signing in from a browser decision saves it to the browser store first (§6.2, I12); a
+  // sign-out this page did not start saves it into a write the adapter refuses, so it is held, not lost (§8.3).
+  useEffect(
+    () =>
+      registerFlushParticipant({
+        hasPending: () => debounceTimer.current !== null,
+        save: flush,
+      }),
+    [flush],
+  );
 
   // A2 (Pass 5): Re-sync comparisons from prop when initialComparisons content changes.
   // initialComparisons is a new object reference on every render (computed inline in

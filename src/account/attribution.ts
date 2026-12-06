@@ -1,0 +1,123 @@
+// Copyright (C) 2026 William W. Davis, MSPM, PMP. All rights reserved.
+// Licensed under the GNU General Public License v3.0.
+// See LICENSE file in the project root for full license text.
+
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { lsGet, lsSet } from './keys';
+
+/**
+ * Export Attribution (D15a, ACCOUNT-CONTRACT §3.1): the account's while signed in, the browser's own while signed out.
+ *
+ * - Signed in: read from and written to `spertahp_settings/{uid}` (field `exportAttribution`, merge writes; the rule
+ *   allows the person's own document, so no rules change). Held in memory only, never in localStorage (I8).
+ * - Signed out: the browser's `ahp/exportAttribution`, as before v0.23.0.
+ * - Nothing is copied between the two: signing in never sends the browser's value (I12), signing out never wipes it
+ *   (I4; v0.12.2's F5 wipe is retired), and an account starts with none.
+ */
+
+export interface ExportAttribution {
+  name: string;
+  identifier: string;
+}
+
+export const BROWSER_ATTRIBUTION_KEY = 'ahp/exportAttribution';
+export const ATTRIBUTION_FIELD = 'exportAttribution';
+const EMPTY: ExportAttribution = { name: '', identifier: '' };
+
+let accountUid: string | null = null;
+let accountValue: ExportAttribution = EMPTY;
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  listeners.forEach((l) => l());
+}
+
+function parse(v: unknown): ExportAttribution {
+  if (!v || typeof v !== 'object') return EMPTY;
+  const o = v as Record<string, unknown>;
+  return {
+    name: typeof o['name'] === 'string' ? o['name'] : '',
+    identifier: typeof o['identifier'] === 'string' ? o['identifier'] : '',
+  };
+}
+
+function browserValue(): ExportAttribution {
+  const raw = lsGet(BROWSER_ATTRIBUTION_KEY);
+  if (!raw) return EMPTY;
+  try {
+    return parse(JSON.parse(raw));
+  } catch {
+    return EMPTY;
+  }
+}
+
+let snapshot: ExportAttribution = EMPTY;
+function refresh(): void {
+  const next = accountUid ? accountValue : browserValue();
+  if (next.name !== snapshot.name || next.identifier !== snapshot.identifier) snapshot = next;
+}
+
+export function subscribeAttribution(l: () => void): () => void {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+/** The attribution exports carry now: the account's while signed in, else this browser's. */
+export function getExportAttribution(): ExportAttribution {
+  refresh();
+  return snapshot;
+}
+
+/** Signing in: read the account's value into memory. A failed read leaves it empty (exports then carry none). */
+export async function loadAccountAttribution(uid: string): Promise<void> {
+  accountUid = uid;
+  accountValue = EMPTY;
+  emit();
+  if (!db) return;
+  try {
+    const snap = await getDoc(doc(db, 'spertahp_settings', uid));
+    if (accountUid !== uid) return;
+    accountValue = snap.exists() ? parse(snap.data()?.[ATTRIBUTION_FIELD]) : EMPTY;
+  } catch (err) {
+    console.error('[spert-account] attribution read failed:', (err as { code?: string }).code ?? 'unknown');
+  }
+  emit();
+}
+
+/** Signing out (§8 step 3): the account's value leaves memory. The browser's own is untouched (I4). */
+export function forgetAccountAttribution(): void {
+  flushAttributionWrite();
+  accountUid = null;
+  accountValue = EMPTY;
+  emit();
+}
+
+let writeTimer: ReturnType<typeof setTimeout> | null = null;
+const WRITE_DELAY_MS = 600;
+
+/** Signed in, the account write follows typing after a short pause; `flushAttributionWrite` sends it at once. */
+export function flushAttributionWrite(): void {
+  if (writeTimer === null) return;
+  clearTimeout(writeTimer);
+  writeTimer = null;
+  const uid = accountUid;
+  if (!uid || !db) return;
+  void setDoc(doc(db, 'spertahp_settings', uid), { [ATTRIBUTION_FIELD]: accountValue }, { merge: true }).catch(
+    (err: unknown) => console.error('[spert-account] attribution write failed:', (err as { code?: string }).code ?? 'unknown'),
+  );
+}
+
+export function setExportAttribution(value: ExportAttribution): void {
+  if (accountUid && db) {
+    accountValue = value;
+    emit();
+    if (writeTimer !== null) clearTimeout(writeTimer);
+    writeTimer = setTimeout(flushAttributionWrite, WRITE_DELAY_MS);
+    return;
+  }
+  lsSet(BROWSER_ATTRIBUTION_KEY, JSON.stringify(value));
+  emit();
+}

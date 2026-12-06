@@ -3,6 +3,9 @@
 // See LICENSE file in the project root for full license text.
 
 import type { ReactNode } from 'react';
+import Segments from '../account/Segments';
+import { AHP_WORDS } from '../../account/words';
+import { aboutUntilSignInText, aboutWhenSignedInText } from '../../lib/spert-account';
 import { CHANGELOG } from './changelogData';
 import { copyrightYear } from './copyrightYear';
 import HeadingRow from './HeadingRow';
@@ -79,7 +82,7 @@ export default function AboutPage({ onNavigate }: AboutPageProps) {
       <HeadingRow>
         About SPERT<span className="sf-mark">®</span> AHP
       </HeadingRow>
-      <div className="sf-about" data-sf="about">
+      <div className="sf-about" data-sf="about" data-sf-account="1">
         <section>
           <h2>
             What is <Title />?
@@ -155,15 +158,13 @@ export default function AboutPage({ onNavigate }: AboutPageProps) {
 
         <section>
           <h2>Your data and storage</h2>
+          {/* ACCT26 (ACCOUNT-CONTRACT §11.3): the suite's two paragraphs, from the account module. AHP has no Connect AI
+              and holds no work for an account, so there is no third. */}
           <p>
-            Unless you sign in and choose cloud storage, <Title /> keeps your decisions in this browser, on this
-            device, and sends them to no server. Clearing this site's data deletes them, so export a backup from time
-            to time.
+            <Segments value={aboutUntilSignInText(AHP_WORDS, false)} />
           </p>
           <p>
-            If you sign in, with Google or with a Microsoft work or school account, and choose cloud storage, your
-            decisions are saved to your account in Google Firebase, over encrypted (HTTPS) connections. You can then
-            open them on any device and share them with other people.
+            <Segments value={aboutWhenSignedInText(AHP_WORDS)} />
           </p>
         </section>
 

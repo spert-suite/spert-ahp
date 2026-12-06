@@ -111,6 +111,8 @@ export interface ModelIndexEntry {
    * and never exported: exports read each decision by id, not this index.
    */
   owner?: string;
+  /** Cloud only, from the first account load: the decision's `_originRef` (ACCT26 upload's "May already be"). */
+  originRef?: string;
 }
 
 // ─── Math Results ────────────────────────────────────────────

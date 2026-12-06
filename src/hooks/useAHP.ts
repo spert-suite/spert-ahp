@@ -16,7 +16,7 @@ import {
 } from '../storage/firestoreSynthesisCodec';
 import { computeSynthesis } from './synthesisPipeline';
 import { getSynthesisGeneration } from '../lib/synthesisGeneration';
-import { forgetConfirmedCloudId } from '../storage/confirmedCloudIds';
+import { registerOpenDecision } from '../account/pendingWrites';
 import { dismissGuardedLoad } from '../lib/cloudLoadNotices';
 import type {
   AHPState,
@@ -90,9 +90,49 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
   }
 }
 
+/**
+ * ACCT26: a write FirestoreAdapter's guard refused because the session changed or ended (`spert/wrong-user`). The edit
+ * is not lost: it stays unconfirmed and the sign-out holds it for its own account (§6.2, §8.3). So it is not an error
+ * here. true when refused that way; any other failure is thrown as before.
+ */
+async function refusedAsHeld(write: Promise<void>): Promise<boolean> {
+  try {
+    await write;
+    return false;
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === 'spert/wrong-user') return true;
+    throw err;
+  }
+}
+
 export function useAHP(userId: string): UseAHPReturn {
   const { adapter: storage } = useStorage();
   const [state, dispatch] = useReducer(reducer, initialState);
+  // ACCT26: the decision as this tab last committed it, for holding unsent changes (ACCOUNT-CONTRACT §8.1, §8.3). An
+  // edit still in flight is not lost by the lag: FirestoreAdapter records every write's intent synchronously, and the
+  // snapshot re-applies the unconfirmed ones (account/pendingWrites.ts).
+  const latestRef = useRef<AHPState>(initialState);
+  useEffect(() => {
+    latestRef.current = state;
+  });
+  useEffect(
+    () =>
+      registerOpenDecision(() => {
+        const s = latestRef.current;
+        if (!s.modelId || !s.model || !s.structure) return null;
+        return {
+          modelId: s.modelId,
+          bundle: {
+            meta: s.model,
+            structure: s.structure,
+            collaborators: s.collaborators,
+            responses: s.responses,
+            synthesis: null,
+          },
+        };
+      }),
+    [],
+  );
   // v0.21.7: the id of a decision whose Leave is in flight, or has succeeded. While it is set, the subscription's
   // access-revoked event for that id is the Leave's own echo, and the Leave alone decides what the UI does.
   const leavingIdRef = useRef<string | null>(null);
@@ -176,13 +216,13 @@ export function useAHP(userId: string): UseAHPReturn {
 
   const updateModel = useCallback(async (partialMeta: Partial<ModelDoc>): Promise<void> => {
     if (!state.modelId) return;
-    await storage.updateModel(state.modelId, partialMeta);
+    if (await refusedAsHeld(storage.updateModel(state.modelId, partialMeta))) return;
     dispatch({ type: 'UPDATE_MODEL', payload: partialMeta });
   }, [state.modelId, storage]);
 
   const updateStructure = useCallback(async (newStructure: StructureDoc): Promise<void> => {
     if (!state.modelId) return;
-    await storage.updateStructure(state.modelId, newStructure);
+    if (await refusedAsHeld(storage.updateStructure(state.modelId, newStructure))) return;
     dispatch({ type: 'SET_STRUCTURE', payload: newStructure });
 
     if (state.model?.synthesisStatus === 'current') {
@@ -229,7 +269,9 @@ export function useAHP(userId: string): UseAHPReturn {
       console.error('saveComparisons failed:', err);
       dispatch({
         type: 'SET_ERROR',
-        payload: 'Save failed — you may have been signed out. Reload to continue.',
+        // W5, approved by William (D15): no reload (ACCOUNT-CONTRACT §6.2), and no guess at a sign-out, which the
+        // account notices now report themselves (§8.3).
+        payload: 'Save failed. Your last change may not have been saved.',
       });
       return;
     }
@@ -243,8 +285,8 @@ export function useAHP(userId: string): UseAHPReturn {
   const runSynthesis = useCallback(async () => {
     if (!state.modelId || !state.structure || !state.model) return;
 
-    // G1: capture generation at dispatch. bumpSynthesisGeneration() in
-    // performSignOutWithCleanup() (Pass 2) increments the counter — guards
+    // G1: capture generation at dispatch. bumpSynthesisGeneration() in the
+    // sign-out's shared steps (AuthContext) increments the counter — guards
     // below discard stale results from any sign-out that occurs mid-pipeline.
     const myGen = getSynthesisGeneration();
 
@@ -322,7 +364,6 @@ export function useAHP(userId: string): UseAHPReturn {
       if (isOpen) leavingIdRef.current = null;
       throw err;
     }
-    forgetConfirmedCloudId(id);
     dismissGuardedLoad(id);
     if (isOpen) dispatch({ type: 'RESET' });
   }, [state.modelId, storage]);

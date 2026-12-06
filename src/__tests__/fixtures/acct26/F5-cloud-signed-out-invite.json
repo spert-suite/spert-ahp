@@ -1,0 +1,22 @@
+{
+  "name": "F5-cloud-signed-out-invite",
+  "description": "Invite pre-flip to cloud with no session; one decision made signed out.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567120990-nbtfj1\",\"title\":\"Made after the invite link\",\"status\":\"setup\",\"createdAt\":1796567120990,\"order\":0,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567120990-nbtfj1/collaboratorList": "[\"user-1796567120989-ntuubp\"]",
+    "ahp/models/model-1796567120990-nbtfj1/collaborators/user-1796567120989-ntuubp": "{\"userId\":\"user-1796567120989-ntuubp\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567120990-nbtfj1/meta": "{\"title\":\"Made after the invite link\",\"goal\":\"Goal of Made after the invite link\",\"createdBy\":\"user-1796567120989-ntuubp\",\"createdAt\":1796567120990,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567120989-ntuubp\",\"configuredAt\":1796567120990},\"publishedSynthesisId\":null,\"_originRef\":\"5f34eb64-f5c3-4001-9be5-b7f44b2d7fb7\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567120990,\"actor\":\"user-1796567120989-ntuubp\"}]}",
+    "ahp/models/model-1796567120990-nbtfj1/responseList": "[\"user-1796567120989-ntuubp\"]",
+    "ahp/models/model-1796567120990-nbtfj1/responses/user-1796567120989-ntuubp": "{\"userId\":\"user-1796567120989-ntuubp\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567120990,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567120990-nbtfj1/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567120989-ntuubp",
+    "ahp/storageMode": "cloud",
+    "ahp/workspaceId": "5f34eb64-f5c3-4001-9be5-b7f44b2d7fb7"
+  },
+  "session": {
+    "spert:pendingInviteToken": "tok-123"
+  },
+  "account": {}
+}

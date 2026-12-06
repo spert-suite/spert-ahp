@@ -2,10 +2,12 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import type { ReactNode } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { StorageContext } from '../../../contexts/StorageContext';
+import { AuthContext } from '../../../contexts/AuthContext';
+import { authValue, storageValue } from '../../../__tests__/contextValues';
 import { LocalStorageAdapter } from '../../../storage/LocalStorageAdapter';
 import FirstRunBanner from '../FirstRunBanner';
 import LocalStorageCaution from '../LocalStorageCaution';
@@ -16,24 +18,20 @@ import {
   resetNoticeStateForTests,
 } from '../../../lib/appNotices';
 
-// GlobalSettingsPanel renders StorageSection, which needs auth; stub it so
-// this file tests only the Notifications switch.
-vi.mock('../../settings/StorageSection', () => ({ default: () => null }));
 
 const TERMS_START = /SPERT® Suite web apps are free to use\./;
 const CAUTION_TEXT = /Your data exists only in this browser/;
 
-function storageWrapper(mode: 'local' | 'cloud') {
-  const value = {
-    adapter: new LocalStorageAdapter(),
-    mode,
-    isCloudAvailable: true,
-    switchMode: () => {},
-    cloudDataLoaded: true,
-    setCloudDataLoaded: () => {},
-  };
+/** ACCT26: 'local' is settled signed out, 'cloud' signed in, 'restoring' the wait with the hint (§9.2). */
+function storageWrapper(mode: 'local' | 'cloud' | 'restoring') {
+  const storage = storageValue(new LocalStorageAdapter(), { mode: mode === 'cloud' ? 'cloud' : 'local', isCloudAvailable: true });
+  const auth = authValue({ status: mode === 'cloud' ? 'signedIn' : mode === 'restoring' ? 'restoring' : 'signedOut' });
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <StorageContext.Provider value={value}>{children}</StorageContext.Provider>;
+    return (
+      <AuthContext.Provider value={auth}>
+        <StorageContext.Provider value={storage}>{children}</StorageContext.Provider>
+      </AuthContext.Provider>
+    );
   };
 }
 
@@ -85,6 +83,11 @@ describe('LocalStorageCaution', () => {
 
   it('does not show in cloud mode', () => {
     render(<LocalStorageCaution />, { wrapper: storageWrapper('cloud') });
+    expect(screen.queryByText(CAUTION_TEXT)).toBeNull();
+  });
+
+  it('is hidden while restoring (ACCT26 §9.2: only once settled signed out)', () => {
+    render(<LocalStorageCaution />, { wrapper: storageWrapper('restoring') });
     expect(screen.queryByText(CAUTION_TEXT)).toBeNull();
   });
 

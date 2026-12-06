@@ -4,7 +4,7 @@
 
 /**
  * Module-level generation counter for in-flight synthesis operations.
- * Bumped in performSignOutWithCleanup() as the first step, so any
+ * Bumped by the sign-out's shared steps (AuthContext, ACCOUNT-CONTRACT §8) first, so any
  * runSynthesis in progress at sign-out time discards its result before
  * writing to a revoked session.
  *

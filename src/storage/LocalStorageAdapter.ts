@@ -5,6 +5,7 @@
 import { CURRENT_SCHEMA_VERSION, ERROR_CODES } from '../core/models/constants';
 import { getOrCreateWorkspaceId } from '../hooks/useSession';
 import { LeaveRefusal } from '../lib/leaveDecision';
+import { markTouched } from '../account/records';
 import type {
   StorageAdapter,
   ModelDoc,
@@ -86,6 +87,7 @@ export class LocalStorageAdapter implements StorageAdapter {
   // ─── Model CRUD ──────────────────────────────────────────────────
 
   async createModel(modelId: string, metaDoc: ModelDoc, structureDoc: StructureDoc): Promise<void> {
+    markTouched(modelId);
     setJSON(key('models', modelId, 'meta'), metaDoc);
     setJSON(key('models', modelId, 'structure'), structureDoc);
 
@@ -119,6 +121,7 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async replaceModelFromBundle(existingModelId: string, bundle: AHPExportBundle): Promise<void> {
+    markTouched(existingModelId);
     const existingMeta = getJSON<ModelDoc>(key('models', existingModelId, 'meta'));
     // Guard: throw if the model does not exist rather than silently creating
     // an orphan doc without a matching modelIndex entry.
@@ -187,6 +190,7 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async updateModel(modelId: string, partialMeta: Partial<ModelDoc>): Promise<void> {
+    markTouched(modelId);
     const meta = getJSON<ModelDoc>(key('models', modelId, 'meta'));
     if (!meta) throw new Error(`Model ${modelId} not found`);
 
@@ -215,7 +219,8 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async deleteModel(modelId: string): Promise<void> {
-    const prefix = key('models', modelId);
+    // The trailing slash: `ahp/models/model-1` must not match `ahp/models/model-10/…` (ACCT26).
+    const prefix = `${key('models', modelId)}/`;
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -262,6 +267,7 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async updateStructure(modelId: string, structureDoc: StructureDoc): Promise<void> {
+    markTouched(modelId);
     setJSON(key('models', modelId, 'structure'), structureDoc);
   }
 
@@ -352,6 +358,7 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async updateResponse(modelId: string, userId: string, partial: Partial<ResponseDoc>): Promise<void> {
+    markTouched(modelId);
     const k = key('models', modelId, 'responses', userId);
     const current = getJSON<ResponseDoc>(k);
     if (!current) throw new Error(`Response for ${userId} not found`);
@@ -362,6 +369,7 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   async saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap): Promise<void> {
     validateUpperTriangle(comparisons);
+    markTouched(modelId);
 
     const response = getJSON<ResponseDoc>(key('models', modelId, 'responses', userId));
     if (!response) throw new Error(`Response for ${userId} not found`);
