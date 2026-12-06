@@ -19,6 +19,17 @@
   --app-grad-dark: linear-gradient(to right in oklab, #ffc785, #ce8400);
 }
 
+/* A ® or ™ inside running text (v0.23.1). The frame's .sf-mark is the BRAND mark, sized for the 24 px header title:
+   12 px, raised a fixed 9 px. In 14-16 px text that stands far above its line and nearly full size (William, on the
+   Account and Terms dialogs). Marks in running text take FRAME §4's About-page proportions instead, which scale with
+   their line: 0.6 em, raised 0.4 em. Two classes, so this wins over the frame's single-class rule whatever the order.
+   Rendered by components/account/Segments.tsx (every account word with a mark) and the crash screen;
+   src/components/account/__tests__/Segments.test.tsx holds it. */
+.sf-mark.ahp-mark-inline {
+  font-size: 0.6em;
+  vertical-align: 0.4em;
+}
+
 /* Enable dark mode via class strategy */
 @custom-variant dark (&:where(.dark, .dark *));
 

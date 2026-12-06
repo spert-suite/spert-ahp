@@ -44,7 +44,7 @@ export function CrashScreen({ onReload = () => window.location.reload() }: { onR
       <div className="max-w-md">
         <h1 className="text-xl font-semibold text-[#333333] dark:text-[#e2e8f0]">Something went wrong</h1>
         <p className="mt-2 text-sm text-[#6a7282] dark:text-[#99a1af]">
-          SPERT<span className="sf-mark">®</span> AHP could not display this page. Reload to try again.
+          SPERT<span className="sf-mark ahp-mark-inline">®</span> AHP could not display this page. Reload to try again.
         </p>
         <button
           type="button"

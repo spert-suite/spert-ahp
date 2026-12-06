@@ -161,10 +161,10 @@ export default function AboutPage({ onNavigate }: AboutPageProps) {
           {/* ACCT26 (ACCOUNT-CONTRACT §11.3): the suite's two paragraphs, from the account module. AHP has no Connect AI
               and holds no work for an account, so there is no third. */}
           <p>
-            <Segments value={aboutUntilSignInText(AHP_WORDS, false)} />
+            <Segments value={aboutUntilSignInText(AHP_WORDS, false)} inline={false} />
           </p>
           <p>
-            <Segments value={aboutWhenSignedInText(AHP_WORDS)} />
+            <Segments value={aboutWhenSignedInText(AHP_WORDS)} inline={false} />
           </p>
         </section>
 
