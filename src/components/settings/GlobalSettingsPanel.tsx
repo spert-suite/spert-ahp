@@ -2,38 +2,28 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { useId, useState, useSyncExternalStore } from 'react';
-import StorageSection from './StorageSection';
+import { useId, useSyncExternalStore } from 'react';
 import HeadingRow from '../shell/HeadingRow';
 import {
   isLocalStorageWarningSuppressed,
   setLocalStorageWarningSuppressed,
   subscribeNotices,
 } from '../../lib/appNotices';
+import {
+  getExportAttribution,
+  setExportAttribution,
+  subscribeAttribution,
+  type ExportAttribution,
+} from '../../account/attribution';
 
-export const ATTRIBUTION_KEY = 'ahp/exportAttribution';
-
-interface ExportAttribution {
-  name: string;
-  identifier: string;
-}
-
-function loadAttribution(): ExportAttribution {
-  try {
-    const raw = localStorage.getItem(ATTRIBUTION_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // ignore
-  }
-  return { name: '', identifier: '' };
-}
-
-function saveAttribution(value: ExportAttribution): void {
-  localStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(value));
-}
+/*
+ * The Settings page. Since v0.23.0 (ACCT26, ACCOUNT-CONTRACT §11.2) it has no sign-in, sign-out, account or storage
+ * section: the account chip's dialog is the one place for those. Export Attribution is the account's while signed in
+ * and this browser's while signed out (D15a); the local-storage caution switch is always this browser's.
+ */
 
 export default function GlobalSettingsPanel() {
-  const [attribution, setAttribution] = useState<ExportAttribution>(loadAttribution);
+  const attribution = useSyncExternalStore(subscribeAttribution, getExportAttribution);
   const fieldId = useId();
   const nameId = `${fieldId}-name`;
   const identifierId = `${fieldId}-identifier`;
@@ -42,9 +32,7 @@ export default function GlobalSettingsPanel() {
   const warnSuppressed = useSyncExternalStore(subscribeNotices, isLocalStorageWarningSuppressed);
 
   const handleAttributionChange = (field: keyof ExportAttribution, value: string) => {
-    const next = { ...attribution, [field]: value };
-    setAttribution(next);
-    saveAttribution(next);
+    setExportAttribution({ ...attribution, [field]: value });
   };
 
   // A fragment: the heading row is a direct child of the frame's `main`, so it stays full width on this capped screen
@@ -55,11 +43,6 @@ export default function GlobalSettingsPanel() {
       <div className="sf-below space-y-8 max-w-lg">
 
       <section className="space-y-3">
-        <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">Cloud Storage</h3>
-        <StorageSection />
-      </section>
-
-      <section className="border-t border-gray-200 dark:border-gray-700 pt-6 space-y-3">
         <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">Notifications</h3>
         <div className="flex items-start gap-2">
           <input

@@ -157,13 +157,10 @@ describe('Dashboard toolbar', () => {
     click.mockRestore();
   });
 
-  it('Import: disabled while cloud decisions load, with the explaining note kept', async () => {
+  it('Import: disabled while cloud decisions load (ACCT26: the body waits, so the old note is gone)', async () => {
     setup({ mode: 'cloud', cloudDataLoaded: false });
-    const importBtn = toolbarButtons()[1];
-    expect(importBtn.disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(
-      'Cloud decisions are still loading — import will be available in a moment.',
-    );
+    expect(toolbarButtons()[1].disabled).toBe(true);
+    expect(screen.queryByText(/still loading/)).toBeNull();
   });
 
   it('Import: disabled and aria-busy while reading a file, shows "Reading…", name follows the visible text', async () => {

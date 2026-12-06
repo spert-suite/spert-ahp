@@ -3,6 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { describe, it, expect, vi } from 'vitest';
+import { authValue, storageValue } from '../../../__tests__/contextValues';
 import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { AuthContext } from '../../../contexts/AuthContext';
@@ -24,26 +25,10 @@ function wrapperFor(getUser: () => { uid: string } | null) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <AuthContext.Provider
-        value={{
-          user: getUser() as never,
-          loading: false,
-          firebaseAvailable: true,
-          signInError: null,
-          clearSignInError: () => {},
-          signInWithGoogle: async () => {},
-          signInWithMicrosoft: async () => {},
-          signOut: async () => {},
-        }}
+        value={authValue({ user: getUser() as never, firebaseAvailable: true })}
       >
         <StorageContext.Provider
-          value={{
-            adapter: new LocalStorageAdapter(),
-            mode: 'local',
-            isCloudAvailable: false,
-            switchMode: () => {},
-            cloudDataLoaded: true,
-            setCloudDataLoaded: () => {},
-          }}
+          value={storageValue(new LocalStorageAdapter(), { isCloudAvailable: false })}
         >
           {children}
         </StorageContext.Provider>

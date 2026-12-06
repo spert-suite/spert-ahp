@@ -99,40 +99,39 @@ function canGet(ref: DocRef, existing: Data | undefined): boolean {
   return false;
 }
 
+const OWNER_ONLY_FIELDS = ['owner', 'resultsVisibility', 'synthesis', 'publishedSynthesisId'];
+
+/** An editor may change anything but the owner-only fields, and may never add a member or move the owner. */
+function editorMayWrite(existing: Data, next: Data): boolean {
+  const changed = (k: string) => JSON.stringify(existing[k]) !== JSON.stringify(next[k]);
+  if (OWNER_ONLY_FIELDS.some(changed)) return false;
+  const before = members(existing);
+  return Object.keys(members(next)).every((k) => k in before);
+}
+
+/** A viewer may only leave: their own members entry goes, nothing else in `members` changes. */
+function viewerMayLeave(uid: string, existing: Data, next: Data): boolean {
+  const after = members(next);
+  return !(uid in after) && Object.keys(after).length === Object.keys(members(existing)).length - 1;
+}
+
+function canWriteProject(uid: string, existing: Data | undefined, next: Data | null): boolean {
+  if (next === null) return existing !== undefined && members(existing)[uid] === 'owner';
+  if (existing === undefined) {
+    const m = members(next);
+    return next['owner'] === uid && m[uid] === 'owner' && Object.keys(m).length === 1;
+  }
+  const role = members(existing)[uid];
+  if (role === 'owner') return true;
+  if (role === 'editor') return editorMayWrite(existing, next);
+  return role === 'viewer' && viewerMayLeave(uid, existing, next);
+}
+
 function canWrite(ref: DocRef, existing: Data | undefined, next: Data | null): boolean {
   const uid = fake.authUid;
   if (!uid) return false;
-  if (ref.col === 'spertahp_projects') {
-    if (next === null) return existing !== undefined && members(existing)[uid] === 'owner';
-    if (existing === undefined) {
-      const m = members(next);
-      return next['owner'] === uid && m[uid] === 'owner' && Object.keys(m).length === 1;
-    }
-    const role = members(existing)[uid];
-    if (role === 'owner') return true;
-    if (role === 'editor') {
-      for (const k of ['owner', 'members', 'resultsVisibility', 'synthesis', 'publishedSynthesisId', 'collaborators']) {
-        if (JSON.stringify(existing[k]) !== JSON.stringify(next[k])) {
-          // A member may remove only their own members entry (Leave).
-          if (k === 'members' || k === 'collaborators') continue;
-          return false;
-        }
-      }
-      const before = members(existing);
-      const after = members(next);
-      const added = Object.keys(after).filter((k) => !(k in before));
-      return added.length === 0 && next['owner'] === existing['owner'];
-    }
-    // Leave by a viewer: only their own members entry goes.
-    if (role === 'viewer') {
-      const after = members(next);
-      return !(uid in after) && Object.keys(after).length === Object.keys(members(existing)).length - 1;
-    }
-    return false;
-  }
-  if (ref.col === 'spertahp_settings' || ref.col === 'users') return ref.id === uid;
-  if (ref.col === 'spertahp_profiles' || ref.col === 'spertsuite_profiles') return ref.id === uid;
-  return false;
+  if (ref.col === 'spertahp_projects') return canWriteProject(uid, existing, next);
+  return ['spertahp_settings', 'users', 'spertahp_profiles', 'spertsuite_profiles'].includes(ref.col) && ref.id === uid;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────

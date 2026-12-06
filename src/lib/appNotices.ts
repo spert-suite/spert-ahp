@@ -13,7 +13,7 @@
  *    navigating inside the app, or a remount of the shell, must not bring it back.
  *
  * Both localStorage keys are per-browser preferences and are deliberately kept
- * at sign-out (see `performSignOutWithCleanup.ts`).
+ * at sign-out (ACCOUNT-CONTRACT §3.1, I4: signing in and out never changes this browser's settings).
  */
 
 /** Suite-wide key: the same name in every SPERT® app. */

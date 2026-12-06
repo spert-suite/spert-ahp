@@ -4,7 +4,7 @@
 
 /**
  * Brand-spec Google and Microsoft logos used across all sign-in surfaces
- * (StorageSection modal, invitation landing banner, etc.). Kept in one
+ * (the Account dialog and the invitation banner). Kept in one
  * file so a single SVG source of truth backs every "Sign in with X" CTA.
  */
 

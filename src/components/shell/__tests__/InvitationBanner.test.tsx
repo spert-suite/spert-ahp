@@ -3,6 +3,10 @@
 // See LICENSE file in the project root for full license text.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { authValue, storageValue } from '../../../__tests__/contextValues';
+import { AHP_WORDS } from '../../../account/words';
+import { NO_FIREBASE_TEXT, invitationSignedOutText, plainText } from '../../../lib/spert-account';
+import type { AuthContextType } from '../../../contexts/AuthContext';
 import type { ReactNode } from 'react';
 import { fireEvent, render, screen, act } from '@testing-library/react';
 import { AuthContext } from '../../../contexts/AuthContext';
@@ -25,30 +29,16 @@ function setUrl(url: string) {
 }
 
 interface WrapperOpts {
-  signInWithGoogle?: () => Promise<void>;
-  signInWithMicrosoft?: () => Promise<void>;
+  requestSignIn?: AuthContextType['requestSignIn'];
   firebaseAvailable?: boolean;
 }
 
 function makeWrapper(opts: WrapperOpts = {}) {
-  const auth = {
-    user: null,
-    loading: false,
+  const auth = authValue({
     firebaseAvailable: opts.firebaseAvailable ?? true,
-    signInError: null,
-    clearSignInError: () => {},
-    signInWithGoogle: opts.signInWithGoogle ?? (async () => {}),
-    signInWithMicrosoft: opts.signInWithMicrosoft ?? (async () => {}),
-    signOut: async () => {},
-  };
-  const storage = {
-    adapter: new LocalStorageAdapter(),
-    mode: 'local' as const,
-    isCloudAvailable: opts.firebaseAvailable ?? true,
-    switchMode: () => {},
-    cloudDataLoaded: true,
-    setCloudDataLoaded: () => {},
-  };
+    ...(opts.requestSignIn ? { requestSignIn: opts.requestSignIn } : {}),
+  });
+  const storage = storageValue(new LocalStorageAdapter(), { isCloudAvailable: opts.firebaseAvailable ?? true });
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <AuthContext.Provider value={auth}>
@@ -78,45 +68,51 @@ describe('InvitationBanner', () => {
     setUrl('/?invite=tok123');
     render(<InvitationBanner />, { wrapper: makeWrapper() });
     // getByText / getByRole throw if the node is missing — assertion is implicit.
-    screen.getByText(/invited to a SPERT AHP decision/i);
+    // ACCT26 §10: the module's signed-out sentence, with ® as the frame's mark.
+    expect(screen.getByRole('region', { name: 'Invitation banner' }).textContent).toContain(
+      plainText(invitationSignedOutText(AHP_WORDS)),
+    );
     screen.getByRole('button', { name: /sign in with google/i });
     screen.getByRole('button', { name: /sign in with microsoft/i });
   });
 
-  it('replaces the CTAs with an unavailable message when Firebase is not configured', () => {
+  it('with no Firebase in the build: both buttons disabled, and the module line (ACCT26 §5)', () => {
     setUrl('/?invite=tok123');
     render(<InvitationBanner />, {
       wrapper: makeWrapper({ firebaseAvailable: false }),
     });
-    screen.getByText(/cloud sign-in is unavailable/i);
-    expect(screen.queryByRole('button', { name: /sign in with google/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /sign in with microsoft/i })).toBeNull();
+    screen.getByText(NO_FIREBASE_TEXT);
+    expect((screen.getByRole('button', { name: /sign in with google/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /sign in with microsoft/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('clicking "Sign in with Google" invokes signInWithGoogle', async () => {
+  it('clicking "Sign in with Google" starts the sign-in with Google', async () => {
     setUrl('/?invite=tok123');
-    const signInWithGoogle = vi.fn(async () => {});
-    render(<InvitationBanner />, { wrapper: makeWrapper({ signInWithGoogle }) });
+    const requestSignIn = vi.fn(async () => ({ ok: true }) as const);
+    render(<InvitationBanner />, { wrapper: makeWrapper({ requestSignIn }) });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /sign in with google/i }));
     });
-    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(requestSignIn.mock.calls).toEqual([['google']]);
   });
 
-  it('clicking "Sign in with Microsoft" invokes signInWithMicrosoft', async () => {
+  it('clicking "Sign in with Microsoft" starts the sign-in with Microsoft', async () => {
     setUrl('/?invite=tok123');
-    const signInWithMicrosoft = vi.fn(async () => {});
-    render(<InvitationBanner />, { wrapper: makeWrapper({ signInWithMicrosoft }) });
+    const requestSignIn = vi.fn(async () => ({ ok: true }) as const);
+    render(<InvitationBanner />, { wrapper: makeWrapper({ requestSignIn }) });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /sign in with microsoft/i }));
     });
-    expect(signInWithMicrosoft).toHaveBeenCalledTimes(1);
+    expect(requestSignIn.mock.calls).toEqual([['microsoft']]);
   });
 
   it('renders the claim message after spert:models-changed fires', () => {
     setUrl('/?invite=tok123');
     render(<InvitationBanner />, { wrapper: makeWrapper() });
-    screen.getByText(/invited to a SPERT AHP decision/i);
+    // ACCT26 §10: the module's signed-out sentence, with ® as the frame's mark.
+    expect(screen.getByRole('region', { name: 'Invitation banner' }).textContent).toContain(
+      plainText(invitationSignedOutText(AHP_WORDS)),
+    );
     act(() => {
       window.dispatchEvent(
         new CustomEvent('spert:models-changed', {
@@ -150,30 +146,8 @@ describe('InvitationBanner — WI-3 states', () => {
   function wrapperFor(getUser: () => { uid: string } | null, mode: 'local' | 'cloud' = 'local') {
     return function Wrapper({ children }: { children: ReactNode }) {
       return (
-        <AuthContext.Provider
-          value={{
-            user: getUser() as never,
-            loading: false,
-            firebaseAvailable: true,
-            signInError: null,
-            clearSignInError: () => {},
-            signInWithGoogle: async () => {},
-            signInWithMicrosoft: async () => {},
-            signOut: async () => {},
-          }}
-        >
-          <StorageContext.Provider
-            value={{
-              adapter: new LocalStorageAdapter(),
-              mode,
-              isCloudAvailable: false,
-              switchMode: () => {},
-              cloudDataLoaded: true,
-              setCloudDataLoaded: () => {},
-            }}
-          >
-            {children}
-          </StorageContext.Provider>
+        <AuthContext.Provider value={authValue({ user: getUser() as never, firebaseAvailable: true })}>
+          <StorageContext.Provider value={storageValue(new LocalStorageAdapter(), { mode })}>{children}</StorageContext.Provider>
         </AuthContext.Provider>
       );
     };
@@ -231,24 +205,15 @@ describe('InvitationBanner — WI-3 states', () => {
     expect(screen.queryByRole('button', { name: /sign in with google/i })).toBeNull();
   });
 
-  it('claimed: success, naming this app\'s decisions, with the local-mode hint (one: "it")', () => {
-    const v = landed('local');
-    v.signIn();
-    changed([{ appId: 'spertahp', modelId: 'm1', modelName: 'Pricing decision' }]);
-    expect(root().className).toBe('sf-notice sf-notice--success relative');
-    expect(live().textContent).toBe(
-      'You’ve been added to Pricing decision.Switch to Cloud Storage in Settings to view it.',
-    );
-  });
-
-  it('claimed: the local-mode hint says "them" for several decisions', () => {
+  it('claimed: success, naming this app\'s decisions, with no local-mode hint (ACCT26 §10: the local tails are gone)', () => {
     const v = landed('local');
     v.signIn();
     changed([
       { appId: 'spertahp', modelId: 'm1', modelName: 'A' },
       { appId: 'spertahp', modelId: 'm2', modelName: 'B' },
     ]);
-    expect(live().textContent).toBe('You’ve been added to A, B.Switch to Cloud Storage in Settings to view them.');
+    expect(root().className).toBe('sf-notice sf-notice--success relative');
+    expect(live().textContent).toBe('You’ve been added to A, B.');
   });
 
   it('claimed in cloud mode: no local-mode hint', () => {

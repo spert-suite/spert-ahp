@@ -7,7 +7,7 @@ import { render, screen, within, fireEvent, cleanup } from '@testing-library/rea
 import AppHeader from '../AppHeader';
 
 // The header's two controls need the auth and storage providers, and neither is under test here.
-vi.mock('../AuthChip', () => ({ default: () => <button type="button">chip</button> }));
+vi.mock('../AccountChip', () => ({ default: () => <button type="button">chip</button> }));
 vi.mock('../ThemeToggle', () => ({ HeaderThemeToggle: () => <button type="button">theme</button> }));
 afterEach(() => cleanup());
 
@@ -21,7 +21,7 @@ afterEach(() => cleanup());
  */
 function renderHeader() {
   const onNavigateHome = vi.fn();
-  render(<AppHeader onOpenSettings={() => {}} onNavigateHome={onNavigateHome} />);
+  render(<AppHeader onNavigateHome={onNavigateHome} />);
   const brand = within(screen.getByRole('banner')).getByRole('link');
   return { brand, onNavigateHome };
 }

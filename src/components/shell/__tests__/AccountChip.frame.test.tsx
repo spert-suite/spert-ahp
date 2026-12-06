@@ -6,10 +6,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
-import AuthChip from '../AuthChip';
+import AccountChip from '../AccountChip';
 
 /**
- * The account chip on the frame (FRAME26, v0.19.0), in all three states, at rest and on hover, in both themes.
+ * The account chip on the frame (FRAME26, v0.19.0; its three states are ACCT26's since v0.23.0: Restoring, Signed out,
+ * Signed in), at rest and on hover, in both themes.
  *
  * Before the frame, "Sign in" was `#0070f3` in an INLINE style: 3.22 : 1 on the dark header, and 3.90 on the frame's
  * dark ground, under the 4.5 bar, and no `dark:` class could ever reach it. On the frame, the chip's colours are the
@@ -23,43 +24,27 @@ import AuthChip from '../AuthChip';
  * `AuthButton.contrast.test.tsx`.
  */
 const FRAME_CSS = join(process.cwd(), 'src', 'styles', 'spert-frame.css');
-const THEME_CSS = join(process.cwd(), 'node_modules', 'tailwindcss', 'theme.css');
 
 let authUser: unknown = null;
-let storageMode = 'local';
+let authStatus = 'signedOut';
 vi.mock('../../../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: authUser, firebaseAvailable: true, loading: false }),
-  getFirstName: () => 'Alexandra',
+  useAuth: () => ({ user: authUser, status: authStatus, firebaseAvailable: true, loading: authStatus === 'restoring' }),
 }));
-vi.mock('../../../contexts/StorageContext', () => ({ useStorage: () => ({ mode: storageMode }) }));
 
-afterEach(() => { cleanup(); authUser = null; storageMode = 'local'; });
+afterEach(() => { cleanup(); authUser = null; authStatus = 'signedOut'; });
 
-function renderChip(state: 'signed out' | 'signed in, local' | 'signed in, cloud') {
-  authUser = state === 'signed out' ? null : { uid: 'u1' };
-  storageMode = state === 'signed in, cloud' ? 'cloud' : 'local';
-  render(<AuthChip onOpenSettings={() => {}} />);
+function renderChip(state: 'restoring' | 'signed out' | 'signed in') {
+  authUser = state === 'signed in' ? { uid: 'u1', displayName: 'Alexandra Ruiz', email: 'a@x.edu' } : null;
+  authStatus = state === 'restoring' ? 'restoring' : state === 'signed in' ? 'signedIn' : 'signedOut';
+  render(<AccountChip />);
   return screen.getByRole('button');
 }
 
-// ---- colour maths and readers (WCAG 2.x; Oklab → sRGB as Tailwind's theme.css writes colours) --------------------
+// ---- colour maths and readers (WCAG 2.x) --------------------
 const rgb = (h: string) => [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16) / 255);
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const lum = (h: string) => { const [r, g, b] = rgb(h).map(lin) as [number, number, number]; return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-const delin = (v: number) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)));
-function oklchToHex(l: number, c: number, hDeg: number): string {
-  const a = c * Math.cos((hDeg * Math.PI) / 180), b = c * Math.sin((hDeg * Math.PI) / 180);
-  const L = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3, M = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3, S = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return '#' + [4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * S, -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * S,
-    -0.0041960863 * L - 0.7034186147 * M + 1.707614701 * S].map(delin).map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-/** A Tailwind colour token in the installed theme.css, as #rrggbb (`gray-500` → #6a7282). */
-function tailwind(token: string): string {
-  const m = new RegExp(`--color-${token}:\\s*oklch\\(([\\d.]+)%\\s+([\\d.]+)\\s+([\\d.]+)\\);`).exec(readFileSync(THEME_CSS, 'utf8'));
-  if (!m) throw new Error(`theme.css: no --color-${token}`);
-  return oklchToHex(Number(m[1]) / 100, Number(m[2]), Number(m[3]));
-}
 function token(name: string): { light: string; dark: string } {
   const css = readFileSync(FRAME_CSS, 'utf8');
   const block = (sel: string) => { const i = css.indexOf(`${sel} {`); if (i === -1) throw new Error(`no ${sel}`); return css.slice(i, css.indexOf('}', i)); };
@@ -67,15 +52,21 @@ function token(name: string): { light: string; dark: string } {
   return { light: value(block(':root')), dark: value(block(':root.dark, :root[data-theme="dark"]')) };
 }
 
-const STATES = ['signed out', 'signed in, local', 'signed in, cloud'] as const;
+const STATES = ['restoring', 'signed out', 'signed in'] as const;
 
 describe('the account chip on the frame (FRAME26)', () => {
-  it.each(STATES)('%s: the frame’s chip and segments, and its accessible name unchanged', (state) => {
+  it.each(STATES)('%s: the frame’s chip and segments, and the contract’s accessible name (§4)', (state) => {
     const chip = renderChip(state);
     expect(chip.className).toBe('sf-chip');
     expect(chip.getAttribute('data-sf')).toBe('chip');
-    expect(Array.from(chip.children).map((c) => c.className)).toEqual(['sf-chip-state', 'sf-chip-act']);
-    expect(chip.getAttribute('aria-label')).toBe(state === 'signed out' ? 'Sign in' : 'Open cloud storage settings');
+    expect(chip.getAttribute('data-sf-account')).toBe('1');
+    // Restoring has no action segment (§4).
+    expect(Array.from(chip.children).map((c) => c.className)).toEqual(
+      state === 'restoring' ? ['sf-chip-state'] : ['sf-chip-state', 'sf-chip-act'],
+    );
+    expect(chip.getAttribute('aria-label')).toBe(
+      { restoring: 'Account, checking sign-in', 'signed out': 'Sign in', 'signed in': 'Signed in as Alexandra. Open account.' }[state],
+    );
   });
 
   it.each(STATES)('%s: no inline colour, and no colour, background or hover utility, on the chip or a segment', (state) => {
@@ -106,8 +97,8 @@ describe('the account chip on the frame (FRAME26)', () => {
   for (const theme of ['light', 'dark'] as const) {
     it(`${theme}: every chip text meets 4.5 : 1 at rest (page) and on hover (--sf-hover)`, () => {
       const grounds = { rest: token('page')[theme], hover: token('hover')[theme] };
-      const texts = { 'Local only (muted)': token('text-muted')[theme], 'Sign in (link)': token('link')[theme],
-        'first name (gray-900 / gray-100)': tailwind(theme === 'light' ? 'gray-900' : 'gray-100') };
+      // Since v0.23.0 the first name and "Account" are in the state segment's muted colour, with no colour of their own.
+      const texts = { 'Local only, Account, first name (muted)': token('text-muted')[theme], 'Sign in (link)': token('link')[theme] };
       for (const [g, ground] of Object.entries(grounds))
         for (const [what, fg] of Object.entries(texts))
           expect(contrast(fg, ground), `${what} ${fg} on ${g} ${ground}`).toBeGreaterThanOrEqual(4.5);
@@ -115,8 +106,8 @@ describe('the account chip on the frame (FRAME26)', () => {
 
     it(`${theme}: the icons meet 3 : 1 at rest and on hover`, () => {
       const grounds = [token('page')[theme], token('hover')[theme]];
-      const icons = { 'signed-out lock (muted)': token('text-muted')[theme], 'cloud (link)': token('link')[theme],
-        'signed-in lock (gray-500 / gray-400)': tailwind(theme === 'light' ? 'gray-500' : 'gray-400') };
+      // The signed-in lock (local storage while signed in) is retired with storage modes (ACCT26 §4).
+      const icons = { 'signed-out lock (muted)': token('text-muted')[theme], 'cloud (link)': token('link')[theme] };
       for (const ground of grounds)
         for (const [what, fg] of Object.entries(icons))
           expect(contrast(fg, ground), `${what} ${fg} on ${ground}`).toBeGreaterThanOrEqual(3);
@@ -127,8 +118,9 @@ describe('the account chip on the frame (FRAME26)', () => {
     expect(contrast('#0070f3', token('page').dark)).toBeLessThan(4.5);
   });
 
-  it('the signed-in lock’s classes are the two the icon test measures', () => {
-    const chip = renderChip('signed in, local');
-    expect(chip.children[1]?.querySelector('svg')?.getAttribute('class')).toBe('text-gray-500 dark:text-gray-400');
+  it('signed in: the cloud draws in currentColor in the action segment, and no lock is drawn', () => {
+    const chip = renderChip('signed in');
+    expect(chip.children[1]?.querySelector('svg')?.getAttribute('stroke')).toBe('currentColor');
+    expect(chip.querySelectorAll('rect')).toHaveLength(0);
   });
 });

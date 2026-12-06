@@ -3,7 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { APP_VERSION } from '../core/models/constants';
-import { ATTRIBUTION_KEY } from '../components/settings/GlobalSettingsPanel';
+import { getExportAttribution } from '../account/attribution';
 import type {
   AHPExportEnvelope,
   ResponseDoc,
@@ -11,23 +11,11 @@ import type {
   SynthesisBundle,
 } from '../types/ahp';
 
-interface ExportAttribution {
-  name: string;
-  identifier: string;
-}
-
 function readExportAttribution(): AHPExportEnvelope['_exportedBy'] {
-  try {
-    const raw = localStorage.getItem(ATTRIBUTION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ExportAttribution>;
-    const name = typeof parsed.name === 'string' ? parsed.name : '';
-    const identifier = typeof parsed.identifier === 'string' ? parsed.identifier : '';
-    if (!name && !identifier) return null;
-    return { name, identifier };
-  } catch {
-    return null;
-  }
+  // ACCT26 (D15a): the account's attribution while signed in, this browser's while signed out.
+  const { name, identifier } = getExportAttribution();
+  if (!name && !identifier) return null;
+  return { name, identifier };
 }
 
 /**

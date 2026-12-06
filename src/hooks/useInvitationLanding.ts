@@ -4,7 +4,6 @@
 
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useStorage } from '../contexts/StorageContext';
 import { INVITATIONS_ENABLED } from '../lib/featureFlags';
 import {
   captureInviteTokenFromUrl,
@@ -99,8 +98,8 @@ function consumeInviteKey(): void {
  * The key must survive a signed-out landing. Until v0.21.3 the shared sign-out cleanup removed it on the startup null
  * auth event of every signed-out load, a few milliseconds after Effect 1 captured it (WI-3 ruling R12).
  *
- *   - Effect 1: capture ?invite= on mount, persist to sessionStorage, strip URL, and pre-flip storage mode to 'cloud'
- *     (Lesson 28 gate: only with no local decisions).
+ *   - Effect 1: capture ?invite= on mount, persist to sessionStorage and strip the URL. (Its auto-switch to cloud storage
+ *     is gone with storage modes: ACCT26, ACCOUNT-CONTRACT §10.)
  *   - Effect 2: rehydrate pre_auth from sessionStorage when idle and signed out (route changes, re-mounts).
  *   - The sign-in edges (authEdge) are applied during render, not in an effect (WI-3 ruling R14: no new lint warning).
  *   - Effect 3: `spert:models-changed` → claimed / claimed_elsewhere (fileClaimedRows), key-gated.
@@ -115,7 +114,6 @@ export function useInvitationLanding(): {
   dismiss: () => void;
 } {
   const { user } = useAuth();
-  const { adapter, switchMode, isCloudAvailable } = useStorage();
   const [state, setState] = useState<InvitationLandingState>({ kind: 'idle' });
 
   // The sign-in edges, adjusted during render (React's "storing information from previous renders" pattern): the
@@ -127,30 +125,13 @@ export function useInvitationLanding(): {
     setState(edge);
   }
 
-  // Effect 1 — capture ?invite= on mount; auto-flip storage mode.
-  // deps intentionally [] — mount-only landing capture; adapter/switchMode/
-  // isCloudAvailable captured at mount, subsequent changes don't replay
-  // the URL handling. URL capture extracted to captureInviteTokenFromUrl
-  // for testability (Lesson 58).
+  // Effect 1 — capture ?invite= on mount. Mount-only landing capture; URL capture extracted to
+  // captureInviteTokenFromUrl for testability (Lesson 58).
   useEffect(() => {
     if (!INVITATIONS_ENABLED) return;
     const token = captureInviteTokenFromUrl();
     if (!token) return;
-    // Pre-flip the storage preference so that whatever path the user
-    // takes to sign in (banner CTA or header AuthChip), they end up in
-    // cloud mode and can see the freshly-claimed shared project.
-    //
-    // localProjectCount === 0 gate (Lesson 28): never auto-flip when the
-    // device already has local projects — silently flipping would orphan
-    // the user's local data path. The check is async (adapter capability)
-    // and fire-and-forget so it doesn't block the pre_auth transition.
-    if (isCloudAvailable) {
-      void adapter.hasLocalProjects().then((has) => {
-        if (!has) switchMode('cloud');
-      });
-    }
     setState({ kind: 'pre_auth', tokenId: token });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Effect 2 — rehydrate pre_auth from sessionStorage on remount when idle.

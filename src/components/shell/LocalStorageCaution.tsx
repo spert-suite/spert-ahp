@@ -3,7 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { useSyncExternalStore } from 'react';
-import { useStorage } from '../../contexts/StorageContext';
+import { useAuth } from '../../contexts/AuthContext';
 import {
   dismissCautionForThisLoad,
   isCautionDismissedThisLoad,
@@ -24,9 +24,10 @@ function isCautionHidden(): boolean {
  * SPERT® Forecaster's `LocalStorageWarningBanner`.
  */
 export default function LocalStorageCaution() {
-  const { mode } = useStorage();
+  const { status } = useAuth();
   const hidden = useSyncExternalStore(subscribeNotices, isCautionHidden);
-  if (mode !== 'local' || hidden) return null;
+  // ACCT26 §9.2: only once the page has settled signed out; never while restoring, never signed in.
+  if (status !== 'signedOut' || hidden) return null;
 
   return (
     // The frame's caution notice (`.sf-notice--caution`, contract §3 "Notices slot").

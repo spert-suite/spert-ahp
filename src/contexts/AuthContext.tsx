@@ -2,22 +2,8 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
-import {
-  onAuthStateChanged,
-  signInWithPopup,
-  OAuthProvider,
-  GoogleAuthProvider,
-  type User,
-} from 'firebase/auth';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, OAuthProvider, GoogleAuthProvider, type User } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, isFirebaseAvailable } from '../lib/firebase';
 import { claimPendingInvitationsAndNotify } from '../lib/claimPendingInvitations';
@@ -28,81 +14,117 @@ import {
   APP_ID,
   hasAcceptedCurrentTos,
   recordLocalAcceptance,
-  setWritePending,
-  clearWritePending,
-  consumeWritePending,
-  peekWritePending,
+  setPendingAcceptanceWrite,
+  pendingAcceptanceWriteFor,
+  clearPendingAcceptanceWrite,
+  clearLocalAcceptance,
   clearLocalConsent,
 } from '../lib/consent';
-import { performSignOutWithCleanup } from '../lib/performSignOutWithCleanup';
-import ConsentModal from '../components/shell/ConsentModal';
+import { runSignOutCleanup } from '../lib/signOutCleanupRegistry';
+import { bumpSynthesisGeneration } from '../lib/synthesisGeneration';
+import { hasHint, removeHint, runBootPhase, writeHint } from '../account/keys';
+import {
+  flushParticipants,
+  goToCollection,
+  openDecisionHasUnsent,
+  resetPendingWrites,
+  settlePendingWrites,
+  snapshotOpenDecision,
+} from '../account/pendingWrites';
+import { putHeld } from '../account/records';
+import { setCurrentUidSource } from '../account/session';
+import { forgetAccountAttribution } from '../account/attribution';
+import { AHP_WORDS } from '../account/words';
+import { signedOutAnnouncement, type Provider } from '../lib/spert-account';
+import TermsDialog from '../components/account/TermsDialog';
+
+/*
+ * Signing in and out (ACCT26: ACCOUNT-CONTRACT v5, §6, §8, §9; adopted in v0.23.0).
+ *
+ * Signing in means the account (D1): there is no storage mode. The page is in one of three states:
+ *   - restoring: the hint says a session lives here; the frame is drawn, the body waits (I10), bounded at 8 s;
+ *   - signedOut: this browser's decisions;
+ *   - signedIn: the account's decisions, once settled (auth reported AND the Terms check finished).
+ *
+ * The Terms check passes without reading when this browser holds a current acceptance, or a pending acceptance write
+ * for this account; otherwise it reads `users/{uid}`, and an unreachable read lets the person through (O8). It never
+ * awaits a write: an interactive sign-in's acceptance record is written unawaited, and a failure is `spert/setup-failed`
+ * ("Signed in, but your agreement to the Terms couldn't be recorded…"), never a sign-out (§6.3).
+ *
+ * Sign-outs (§8): by choice (the Account dialog; flush, up to 5 s, then I9's question), started by the app (a changed
+ * Terms; a change of person, §6.2), and not started by this page (§8.3: another tab, a revoked token). A page-level
+ * reason, recorded BEFORE Firebase is told, tells this page's own sign-out from §8.3, so it never fires on its own echo,
+ * however many times Firebase reports it. Nothing in the browser store is ever deleted (I4).
+ */
+
+export type AccountStatus = 'restoring' | 'signedOut' | 'signedIn';
+export type SignInResult = { ok: true } | { ok: false; code: string } | { cancelled: true };
+export interface AccountNotice {
+  kind: 'terms' | 'elsewhere';
+  held: boolean;
+}
 
 export interface AuthContextType {
   user: User | null;
+  status: AccountStatus;
+  /** `status === 'restoring'`. */
   loading: boolean;
   firebaseAvailable: boolean;
-  signInError: string | null;
-  clearSignInError: () => void;
-  signInWithMicrosoft: () => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
-  signOut: () => Promise<void>;
+  restoreTimedOut: boolean;
+  retryRestore: () => void;
+  continueWithoutSigningIn: () => Promise<void>;
+  /** The Terms gate, then the popup. Resolves when the popup settles. */
+  requestSignIn: (provider: Provider) => Promise<SignInResult>;
+  signingIn: Provider | null;
+  setupFailed: boolean;
+  clearSetupFailed: () => void;
+  /** 'unsent' when changes have not reached the account: the caller asks (§8.1), then calls resolveUnsent. */
+  signOutByChoice: () => Promise<'done' | 'unsent'>;
+  resolveUnsent: (choice: 'stay' | 'keep' | 'anyway') => Promise<void>;
+  signingOut: boolean;
+  notice: AccountNotice | null;
+  dismissNotice: () => void;
+  /** For the polite live region after a sign-out by choice. */
+  announcement: string;
+  /** Rises at every interactive sign-in's settle, so the upload offer may open (§7.2). */
+  interactiveSignIns: number;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
 
-/**
- * Write or update the consent record at users/{uid} in Firestore.
- * Throws on Firestore failure so the caller can keep TOS_WRITE_PENDING
- * set and surface an error to the user (A7 fix).
- *
- * Three cases:
- *  (a) New user → full setDoc with appId
- *  (b) Existing user, outdated tosVersion → merge update WITHOUT appId
- *  (c) Existing user, current version → no write
- */
+/** The restore wait's bound (§9.1): kept for v0.23.0; William measures it on production after the release (D15). */
+export const RESTORE_TIMEOUT_MS = 8000;
+/** The sign-out flush's bound (§8.1): the same. */
+export const FLUSH_TIMEOUT_MS = 5000;
+
+setCurrentUidSource(() => (auth ? (auth.currentUser?.uid ?? null) : undefined));
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : 0;
+}
+/** When this page began, for the restore timing line (§9.1; no personal data in it). */
+const PAGE_T0 = nowMs();
+
 async function writeConsentRecord(user: User): Promise<void> {
   if (!db) return;
   const userRef = doc(db, 'users', user.uid);
   const snap = await getDoc(userRef);
-
-  if (!snap.exists()) {
-    await setDoc(userRef, {
-      acceptedAt: serverTimestamp(),
-      tosVersion: TOS_VERSION,
-      privacyPolicyVersion: TOS_VERSION,
-      appId: APP_ID,
-      authProvider: user.providerData[0]?.providerId ?? 'unknown',
-    });
-  } else {
-    const data = snap.data();
-    if (data['tosVersion'] !== TOS_VERSION) {
-      await setDoc(
-        userRef,
-        {
-          acceptedAt: serverTimestamp(),
-          tosVersion: TOS_VERSION,
-          privacyPolicyVersion: TOS_VERSION,
-          authProvider: user.providerData[0]?.providerId ?? 'unknown',
-        },
-        { merge: true },
-      );
-    }
-  }
+  const base = {
+    acceptedAt: serverTimestamp(),
+    tosVersion: TOS_VERSION,
+    privacyPolicyVersion: TOS_VERSION,
+    authProvider: user.providerData[0]?.providerId ?? 'unknown',
+  };
+  if (!snap.exists()) await setDoc(userRef, { ...base, appId: APP_ID });
+  else if (snap.data()['tosVersion'] !== TOS_VERSION) await setDoc(userRef, base, { merge: true });
 }
 
-/**
- * Verify a returning user's stored consent matches the current TOS_VERSION.
- * Returns true if accepted (current), false if missing or outdated.
- * On Firestore error, returns true (non-blocking — let the user through).
- */
+/** true: current. false: missing or outdated. A read that fails lets the person through (O8). */
 async function checkReturningUserConsent(user: User): Promise<boolean> {
   if (!db) return true;
   try {
-    const userRef = doc(db, 'users', user.uid);
-    const snap = await getDoc(userRef);
-    if (!snap.exists() || snap.data()['tosVersion'] !== TOS_VERSION) {
-      return false;
-    }
+    const snap = await getDoc(doc(db, 'users', user.uid));
+    if (!snap.exists() || snap.data()['tosVersion'] !== TOS_VERSION) return false;
     recordLocalAcceptance();
     return true;
   } catch (err) {
@@ -111,219 +133,339 @@ async function checkReturningUserConsent(user: User): Promise<boolean> {
   }
 }
 
-/**
- * Write or update the per-app and suite-wide profile documents, which other members' screens read by uid for this
- * person's name and email. Background-writes — see src/lib/profileWrites.ts. Both writes are fire-and-forget and use
- * { merge: true }; failures are logged.
- */
-function writeUserProfile(user: User): void {
-  writeSpertahpProfile(user);
-  writeSpertsuiteProfile(user);
+function errCode(err: unknown): string {
+  const c = (err as { code?: unknown } | null)?.code;
+  return typeof c === 'string' ? c : 'unknown';
 }
 
 /**
- * Path 3, a null auth event. The full cleanup runs only after AuthProvider has seen a user (`hadUser`, from its
- * lastUserRef): a revoked session, or the second event of a sign-out. A signed-out load's startup null clears only the
- * consent cache (v0.21.5, R12(b)). Never throws, so the caller's setUser(null) and setLoading(false) always run.
+ * Holds the open decision's unsent changes for `uid` (I3, I9, D12): each participant saves through its normal path
+ * (a write the guard refuses stays unconfirmed), then the decision as this tab has it is kept under that account only.
  */
-async function handleNullAuthEvent(hadUser: boolean): Promise<void> {
-  try {
-    if (hadUser) {
-      await performSignOutWithCleanup();
-    } else {
-      clearLocalConsent();
-    }
-  } catch (err) {
-    console.error('[AuthContext] sign-out cleanup failed:', (err as { code?: string }).code ?? 'unknown');
+function holdUnsent(uid: string): boolean {
+  const before = openDecisionHasUnsent();
+  flushParticipants();
+  if (!before && !openDecisionHasUnsent()) return false;
+  const snap = snapshotOpenDecision();
+  if (!snap) return false;
+  const own = snap.bundle.collaborators.find((c) => c.userId === uid);
+  putHeld(uid, {
+    heldId: `h-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    sourceId: snap.modelId,
+    title: snap.bundle.meta.title,
+    shared: !own || own.role !== 'owner',
+    heldAt: Date.now(),
+    bundle: snap.bundle,
+  });
+  return true;
+}
+
+/** §8's shared steps 1, 3, 4, 5 and 6 (AHP has no Connect AI, step 2). Idempotent. */
+async function sharedSteps(opts: { signOut: boolean; keepHintAndAcceptance?: boolean }): Promise<void> {
+  bumpSynthesisGeneration();
+  goToCollection(); // closes the open decision: its listener stops (1), and the page is the collection screen (6)
+  await runSignOutCleanup();
+  forgetAccountAttribution(); // (3) AHP's only account data held in the page
+  resetPendingWrites();
+  if (!opts.keepHintAndAcceptance) {
+    removeHint(); // (4)
+    clearLocalConsent();
   }
+  if (opts.signOut && auth?.currentUser) await firebaseSignOut(auth); // (5)
 }
-
-// The invitation claim (claimPendingInvitationsAndNotify) lives in src/lib/claimPendingInvitations.ts since v0.21.3
-// (WI-3): this file must export nothing new, or react-refresh/only-export-components adds a lint problem. It is still
-// called at the three sites below, before setUser; it never throws synchronously.
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<AccountStatus>(() => {
+    runBootPhase();
+    if (!isFirebaseAvailable || !auth) return 'signedOut';
+    return hasHint() ? 'restoring' : 'signedOut';
+  });
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(isFirebaseAvailable);
-  const [signInError, setSignInError] = useState<string | null>(null);
-  const [showConsentModal, setShowConsentModal] = useState(false);
-  const [pendingProvider, setPendingProvider] = useState<'google' | 'microsoft' | null>(null);
-  // The last user this provider's onAuthStateChanged callback saw: undefined before the first event, null after a null
-  // one. StrictMode's mount, cleanup and remount finish before Firebase delivers its first event, which it does
-  // asynchronously, so the one live subscription still finds it undefined.
-  const lastUserRef = useRef<User | null | undefined>(undefined);
+  const [restoreTimedOut, setRestoreTimedOut] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const [signingIn, setSigningIn] = useState<Provider | null>(null);
+  const [setupFailed, setSetupFailed] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [notice, setNotice] = useState<AccountNotice | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const [interactiveSignIns, setInteractiveSignIns] = useState(0);
+  const [termsRequest, setTermsRequest] = useState<((accepted: boolean) => void) | null>(null);
 
-  const clearSignInError = useCallback(() => setSignInError(null), []);
+  const statusRef = useRef(status);
+  statusRef.current = status; // eslint-disable-line react-hooks/refs -- the auth handler reads the latest state
+  /** The last user the auth callback saw: undefined before the first event, null after a null one. */
+  const lastUserRef = useRef<User | null | undefined>(undefined);
+  /** Why THIS page is ending the session (§8.1, §8.2), recorded before Firebase is told. */
+  const reasonRef = useRef<'choice' | 'terms' | null>(null);
+  const popupRef = useRef<Provider | null>(null);
+  const popupConsumedRef = useRef(false);
+  const pendingInteractiveUidRef = useRef<string | null>(null);
+  const continuedWithoutRef = useRef(false);
+  const chainRef = useRef<Promise<void>>(Promise.resolve());
+  const loggedRestoreRef = useRef(false);
+
+  const writeAcceptance = useCallback((u: User) => {
+    setPendingAcceptanceWrite(u.uid);
+    writeConsentRecord(u).then(
+      () => {
+        if (pendingAcceptanceWriteFor(u.uid)) clearPendingAcceptanceWrite();
+      },
+      (err: unknown) => {
+        // §6.3: the rules let a person write their own record, so permission-denied here is a code fault.
+        console.error('Consent record write failed:', errCode(err));
+        setSetupFailed(true);
+      },
+    );
+  }, []);
+
+  const settleSignedOut = useCallback(() => {
+    lastUserRef.current = null;
+    setUser(null);
+    setStatus('signedOut');
+    setRestoreTimedOut(false);
+  }, []);
+
+  /** A null event: §8.3 when this page saw a user and did not start the sign-out; §9.3 on a load never signed in. */
+  const onNullEvent = useCallback(async (): Promise<void> => {
+    const prev = lastUserRef.current;
+    const reason = reasonRef.current;
+    reasonRef.current = null;
+    if (prev && reason === null) {
+      const held = holdUnsent(prev.uid);
+      await sharedSteps({ signOut: false });
+      setNotice({ kind: 'elsewhere', held });
+    } else if (!prev) {
+      // §9.3: what a session that ended while the page was closed left behind.
+      removeHint();
+      clearLocalAcceptance();
+    }
+    continuedWithoutRef.current = false;
+    settleSignedOut();
+  }, [settleSignedOut]);
+
+  /**
+   * §6.2, a change of person: hold the first person's unsent changes for them, run steps 1-3, show the loading state.
+   * Never step 4 (the hint and the acceptance now belong to the second person) and never step 5.
+   */
+  const onPersonChange = useCallback(async (prevUid: string): Promise<void> => {
+    holdUnsent(prevUid);
+    clearPendingInviteToken();
+    await sharedSteps({ signOut: false, keepHintAndAcceptance: true });
+    setUser(null);
+    setStatus('restoring');
+  }, []);
+
+  /** The Terms check (§9.1). 'signedOut' when it ended the session (§8.2). */
+  const termsCheck = useCallback(
+    async (u: User, interactive: boolean): Promise<'local' | 'read' | 'pending' | 'signedOut'> => {
+      if (interactive) {
+        recordLocalAcceptance();
+        writeAcceptance(u);
+        return 'local';
+      }
+      if (pendingAcceptanceWriteFor(u.uid)) return 'pending';
+      if (hasAcceptedCurrentTos()) return 'local';
+      if (await checkReturningUserConsent(u)) return 'read';
+      // §8.2: the Terms changed. Held where the session still allows; the notice says so.
+      lastUserRef.current = u;
+      reasonRef.current = 'terms';
+      const held = holdUnsent(u.uid);
+      await sharedSteps({ signOut: true });
+      setNotice({ kind: 'terms', held });
+      if (!auth?.currentUser) {
+        reasonRef.current = null;
+        settleSignedOut();
+      }
+      return 'signedOut';
+    },
+    [settleSignedOut, writeAcceptance],
+  );
+
+  const settleSignedIn = useCallback(
+    (u: User, interactive: boolean, terms: 'local' | 'read' | 'pending'): void => {
+      if (statusRef.current === 'signedOut') {
+        // §6.2 steps 1 and 3: an open browser decision's pending save goes to the BROWSER store (I12), then the
+        // collection screen. The adapter switches to the account's when the user is set below.
+        flushParticipants();
+        goToCollection();
+      }
+      resetPendingWrites();
+      writeHint();
+      writeSpertahpProfile(u);
+      writeSpertsuiteProfile(u);
+      claimPendingInvitationsAndNotify(u);
+      lastUserRef.current = u;
+      setUser(u);
+      setStatus('signedIn');
+      setRestoreTimedOut(false);
+      if (interactive) setInteractiveSignIns((n) => n + 1);
+      else if (terms === 'pending') writeAcceptance(u);
+      if (!loggedRestoreRef.current) {
+        loggedRestoreRef.current = true;
+        const ms = Math.round(nowMs() - PAGE_T0);
+        console.info(`[spert-account] restore settled in ${ms} ms (hint: ${hasHint() ? 'yes' : 'no'}, terms: ${terms})`);
+      }
+    },
+    [writeAcceptance],
+  );
+
+  const handleAuth = useCallback(
+    async (u: User | null, interactive: boolean): Promise<void> => {
+      if (!u) return onNullEvent();
+      if (continuedWithoutRef.current && !interactive) {
+        // "Continue without signing in" (§9.1): a restore that completes afterwards is ended, not shown.
+        if (auth) await firebaseSignOut(auth);
+        return;
+      }
+      continuedWithoutRef.current = false;
+      const prev = lastUserRef.current;
+      if (prev && prev.uid !== u.uid) await onPersonChange(prev.uid);
+      const terms = await termsCheck(u, interactive);
+      if (terms !== 'signedOut') settleSignedIn(u, interactive, terms);
+    },
+    [onNullEvent, onPersonChange, termsCheck, settleSignedIn],
+  );
 
   useEffect(() => {
     if (!auth) return;
-
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (!firebaseUser) {
-        // Path 3: the full cleanup runs only after this provider has seen a user (lastUserRef); a signed-out load's
-        // startup null clears only the consent cache (v0.21.5, R12(b)). See handleNullAuthEvent.
-        //
-        // DOUBLE-CLEANUP NOTE: a sign-out runs performSignOutWithCleanup, and its own null event then runs it again
-        // here, so every step and every registerSignOutCleanup callback must stay idempotent.
-        const hadUser = lastUserRef.current != null;
-        lastUserRef.current = null;
-        await handleNullAuthEvent(hadUser);
-        setUser(null);
-        setLoading(false);
-        return;
-      }
-      lastUserRef.current = firebaseUser;
-
-      // A7: peek only — do not consume the flag until the Firestore
-      // consent write has succeeded.
-      const isPendingWrite = peekWritePending();
-
-      if (isPendingWrite) {
-        // Branch A: user just accepted consent and signed in
-        try {
-          await writeConsentRecord(firebaseUser);
-        } catch (err) {
-          console.error('Consent record write failed:', (err as { code?: string }).code ?? 'unknown');
-          setSignInError('Could not finalize cloud access — please try signing in again.');
-          await performSignOutWithCleanup();
-          setLoading(false);
-          return;
-        }
-        consumeWritePending();
-        writeUserProfile(firebaseUser);
-        claimPendingInvitationsAndNotify(firebaseUser);
-        recordLocalAcceptance();
-        setUser(firebaseUser);
-        setLoading(false);
-      } else {
-        // Branch B: returning user (existing session on app load)
-        if (hasAcceptedCurrentTos()) {
-          // Fast path: local cache matches current version
-          writeUserProfile(firebaseUser);
-          claimPendingInvitationsAndNotify(firebaseUser);
-          setUser(firebaseUser);
-          setLoading(false);
-        } else {
-          // Need to verify with Firestore
-          const isValid = await checkReturningUserConsent(firebaseUser);
-          if (isValid) {
-            writeUserProfile(firebaseUser);
-            claimPendingInvitationsAndNotify(firebaseUser);
-            setUser(firebaseUser);
-            setLoading(false);
-          } else {
-            // Version mismatch or no record — sign out and force re-consent
-            await performSignOutWithCleanup();
-            setLoading(false);
-          }
-        }
-      }
+    return onAuthStateChanged(auth, (u) => {
+      const interactive =
+        u !== null && (popupRef.current !== null || pendingInteractiveUidRef.current === u.uid);
+      if (u && popupRef.current !== null) popupConsumedRef.current = true;
+      pendingInteractiveUidRef.current = null;
+      chainRef.current = chainRef.current.then(() => handleAuth(u, interactive)).catch((err: unknown) => {
+        console.error('[spert-account] auth handling failed:', errCode(err));
+      });
     });
+  }, [handleAuth]);
 
-    return unsubscribe;
+  // §9.1: the wait with the hint is bounded.
+  useEffect(() => {
+    if (status !== 'restoring') return;
+    const t = setTimeout(() => setRestoreTimedOut(true), RESTORE_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [status, restoreAttempt]);
+
+  const retryRestore = useCallback(() => {
+    setRestoreTimedOut(false);
+    setRestoreAttempt((n) => n + 1);
   }, []);
 
-  const initiateSignIn = useCallback(async (provider: 'google' | 'microsoft'): Promise<void> => {
-    if (!auth) return;
-
+  const popup = useCallback(async (provider: Provider): Promise<SignInResult> => {
+    if (!auth) return { ok: false, code: 'auth/internal-error' };
+    popupRef.current = provider;
+    popupConsumedRef.current = false;
+    setSigningIn(provider);
     try {
-      // D1: set pending-write flag INSIDE the try so any pre-popup throw
-      // can be cleaned up by the catch block below.
-      setWritePending();
-
-      if (provider === 'google') {
-        const googleProvider = new GoogleAuthProvider();
-        await signInWithPopup(auth, googleProvider);
-      } else {
-        const msProvider = new OAuthProvider('microsoft.com');
-        msProvider.setCustomParameters({ prompt: 'select_account' });
-        await signInWithPopup(auth, msProvider);
-      }
-      // onAuthStateChanged handles the rest (Branch A)
+      const p =
+        provider === 'google' ? new GoogleAuthProvider() : new OAuthProvider('microsoft.com');
+      // §6.2: both providers show the account chooser, so a browser still signed in to someone else asks.
+      p.setCustomParameters({ prompt: 'select_account' });
+      const res = await signInWithPopup(auth, p);
+      if (!popupConsumedRef.current) pendingInteractiveUidRef.current = res.user.uid;
+      return { ok: true };
     } catch (err) {
-      const error = err as { code?: string };
-      // Prevent a stale pending flag from contaminating the next auth event.
-      clearWritePending();
-      if (
-        error.code === 'auth/popup-closed-by-user' ||
-        error.code === 'auth/cancelled-popup-request'
-      ) {
-        // User dismissed or double-clicked — silent return.
-        return;
-      }
-      if (error.code === 'auth/popup-blocked') {
-        setSignInError(
-          'Sign-in was blocked by your browser. Please allow popups for this site and try again.',
-        );
-        throw err;
-      }
-      if (error.code === 'auth/account-exists-with-different-credential') {
-        setSignInError(
-          'An account with this email already exists using a different sign-in method. Please use the other provider (Google or Microsoft) — whichever you signed in with the first time.',
-        );
-        return;
-      }
-      console.error('Sign-in error:', error.code ?? 'unknown');
-      // Re-throw so StorageSection can surface the error to the user
-      throw err;
+      const code = errCode(err);
+      console.info(`[spert-account] sign-in failed: ${code} (${provider})`);
+      return { ok: false, code };
+    } finally {
+      popupRef.current = null;
+      setSigningIn(null);
     }
   }, []);
 
-  const handleSignInRequest = useCallback(
-    async (provider: 'google' | 'microsoft'): Promise<void> => {
-      if (hasAcceptedCurrentTos()) {
-        // Already accepted — go straight to auth
-        await initiateSignIn(provider);
-      } else {
-        // Need consent first — show modal, defer auth until accepted
-        setPendingProvider(provider);
-        setShowConsentModal(true);
+  const requestSignIn = useCallback(
+    async (provider: Provider): Promise<SignInResult> => {
+      setSetupFailed(false);
+      if (!hasAcceptedCurrentTos()) {
+        const accepted = await new Promise<boolean>((resolve) => setTermsRequest(() => resolve));
+        setTermsRequest(null);
+        if (!accepted) return { cancelled: true };
+        recordLocalAcceptance();
       }
+      return popup(provider);
     },
-    [initiateSignIn],
+    [popup],
   );
 
-  const handleConsentAccept = useCallback(() => {
-    recordLocalAcceptance();
-    setShowConsentModal(false);
-    if (pendingProvider) {
-      void initiateSignIn(pendingProvider);
-      setPendingProvider(null);
+  const completeSignOut = useCallback(
+    async (keep: boolean, keepInvite: boolean): Promise<void> => {
+      const uid = lastUserRef.current?.uid;
+      if (keep && uid) holdUnsent(uid);
+      if (!keepInvite) clearPendingInviteToken();
+      reasonRef.current = 'choice';
+      const hadSession = !!auth?.currentUser;
+      await sharedSteps({ signOut: true });
+      if (!hadSession) {
+        reasonRef.current = null;
+        settleSignedOut();
+      }
+      setSigningOut(false);
+      setAnnouncement(signedOutAnnouncement(AHP_WORDS));
+    },
+    [settleSignedOut],
+  );
+
+  const signOutByChoice = useCallback(async (): Promise<'done' | 'unsent'> => {
+    reasonRef.current = 'choice';
+    setSigningOut(true);
+    const t = nowMs();
+    flushParticipants();
+    const r = await settlePendingWrites(FLUSH_TIMEOUT_MS);
+    const ms = Math.round(nowMs() - t);
+    console.info(`[spert-account] flush settled in ${ms} ms (${r})`);
+    if (r !== 'ok') {
+      setSigningOut(false);
+      return 'unsent';
     }
-  }, [pendingProvider, initiateSignIn]);
+    await completeSignOut(false, false);
+    return 'done';
+  }, [completeSignOut]);
 
-  const handleConsentCancel = useCallback(() => {
-    setShowConsentModal(false);
-    setPendingProvider(null);
-  }, []);
+  const resolveUnsent = useCallback(
+    async (choice: 'stay' | 'keep' | 'anyway'): Promise<void> => {
+      if (choice === 'stay') {
+        reasonRef.current = null;
+        return;
+      }
+      setSigningOut(true);
+      await completeSignOut(choice === 'keep', false);
+    },
+    [completeSignOut],
+  );
 
-  // User-initiated sign-out (path 1), which the Settings page's Sign out button (StorageSection) uses since v0.21.5. It
-  // drops the pending invite token (WI-3 ruling R12), so the next person on this tab inherits no invitation;
-  // performSignOutWithCleanup keeps it, because it also runs after a revoked session or a failed consent write.
-  // It deletes every decision stored on this browser in cloud mode ('all'): Settings warns first and names any that are
-  // not in the cloud (v0.21.6, A-01 E, decision 11). The involuntary paths above keep those (the cleanup's default).
-  const handleSignOut = useCallback(async (): Promise<void> => {
-    clearPendingInviteToken();
-    await performSignOutWithCleanup({ localModels: 'all' });
-  }, []);
+  const continueWithoutSigningIn = useCallback(async (): Promise<void> => {
+    // §9.1: a sign-out by choice that keeps the invite token.
+    continuedWithoutRef.current = true;
+    await completeSignOut(false, true);
+    settleSignedOut();
+  }, [completeSignOut, settleSignedOut]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        loading,
+        status,
+        loading: status === 'restoring',
         firebaseAvailable: isFirebaseAvailable,
-        signInError,
-        clearSignInError,
-        signInWithMicrosoft: () => handleSignInRequest('microsoft'),
-        signInWithGoogle: () => handleSignInRequest('google'),
-        signOut: handleSignOut,
+        restoreTimedOut,
+        retryRestore,
+        continueWithoutSigningIn,
+        requestSignIn,
+        signingIn,
+        setupFailed,
+        clearSetupFailed: () => setSetupFailed(false),
+        signOutByChoice,
+        resolveUnsent,
+        signingOut,
+        notice,
+        dismissNotice: () => setNotice(null),
+        announcement,
+        interactiveSignIns,
       }}
     >
       {children}
-      {showConsentModal && (
-        <ConsentModal onAccept={handleConsentAccept} onCancel={handleConsentCancel} />
-      )}
+      {termsRequest && <TermsDialog onAccept={() => termsRequest(true)} onCancel={() => termsRequest(false)} />}
     </AuthContext.Provider>
   );
 }
@@ -332,16 +474,4 @@ export function useAuth(): AuthContextType {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used within AuthProvider');
   return ctx;
-}
-
-/**
- * Extracts the first name from a user's displayName, handling Microsoft's
- * "Last, First" format. Per ARCHITECTURE.md §22.3.
- */
-export function getFirstName(user: User | null): string {
-  if (!user) return '';
-  const name = user.displayName || user.email || '';
-  // Microsoft "Last, First Middle" → take the part after the comma, then first token
-  const afterComma = name.includes(',') ? (name.split(',')[1]?.trim() ?? name) : name;
-  return afterComma.split(/\s+/)[0] || afterComma;
 }

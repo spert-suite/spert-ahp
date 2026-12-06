@@ -116,14 +116,15 @@ describe('AboutPage (FRAME26 pass 3)', () => {
     expect([a.getAttribute('href'), a.target, a.rel]).toEqual(['https://spertsuite.com/help/ahp', '_blank', 'noopener noreferrer']);
   });
 
-  it("Your data and storage: §7's two paragraphs, and no longer the localStorage claims", () => {
-    // Until v0.21.0: "currently stores all data in your browser's localStorage" and "Data never leaves your device";
-    // AHP has had cloud storage since before the frame (Rev-ABOUT PREMISES).
+  it("Your data and storage: the account contract's two paragraphs (ACCT26 §11.3), and no localStorage claims", () => {
+    // v0.23.0: §11.3's words from the account module replace FRAME §7's; AHP has no Connect AI and holds no work for an
+    // account, so there is no third paragraph. The section carries the adoption marker frame-check reads.
     const { container, about } = renderAbout();
     expect(paras(section(about, 'Your data and storage')).map(words)).toEqual([
-      `Unless you sign in and choose cloud storage, ${TITLE} keeps your decisions in this browser, on this device, and sends them to no server. Clearing this site's data deletes them, so export a backup from time to time.`,
-      'If you sign in, with Google or with a Microsoft work or school account, and choose cloud storage, your decisions are saved to your account in Google Firebase, over encrypted (HTTPS) connections. You can then open them on any device and share them with other people.',
+      `Until you sign in, ${TITLE} keeps your decisions in this browser, on this device, and sends them to no server. Clearing this site's data deletes them, so export a backup from time to time.`,
+      `When you sign in, with Google or with a Microsoft work or school account, ${TITLE} shows and saves the decisions in your account in Google Firebase, over encrypted (HTTPS) connections, and you can open them on any device and share them with other people. The decisions already in this browser stay here until you move them into your account, and signing out shows them. Your account's decisions need a connection. Export a backup before you lose access to a work or school account.`,
     ]);
+    expect(about.getAttribute('data-sf-account')).toBe('1');
     const text = container.textContent ?? '';
     expect(text).not.toMatch(/localStorage/i);
     expect(text).not.toMatch(/never leaves your device/i);
@@ -179,8 +180,8 @@ describe('AboutPage (FRAME26 pass 3)', () => {
       expect(span.getAttribute('class')).toBe(t === '™' ? 'sf-mark sf-mark--tm' : 'sf-mark');
       found.push(t);
     }
-    // What is (heading 1, text 3), data 1, legal 1 + 3, then the two ™.
-    expect(found.join('')).toBe('®'.repeat(9) + '™™');
+    // What is (heading 1, text 3), data 2 (both account paragraphs name the title), legal 1 + 3, then the two ™.
+    expect(found.join('')).toBe('®'.repeat(10) + '™™');
   });
 
   it("no utility or dark: class inside the page but What's new's four utilities (Q1)", () => {
