@@ -1,0 +1,155 @@
+{
+  "name": "F3-cloud-after-upload",
+  "description": "uid-u uploaded both (ids kept); the browser copies remain; signed in, cloud mode.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/exportAttribution": "{\"name\":\"Ana Ruiz\",\"identifier\":\"S1234\"}",
+    "ahp/hasUploadedToCloud": "true",
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567120974-8zw0v3\",\"title\":\"Laptop\",\"status\":\"setup\",\"createdAt\":1796567120974,\"order\":0,\"role\":\"owner\"},{\"modelId\":\"model-1796567120975-yilurz\",\"title\":\"Vendor\",\"status\":\"setup\",\"createdAt\":1796567120975,\"order\":1,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567120974-8zw0v3/collaboratorList": "[\"user-1796567120974-tx230o\"]",
+    "ahp/models/model-1796567120974-8zw0v3/collaborators/user-1796567120974-tx230o": "{\"userId\":\"user-1796567120974-tx230o\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567120974-8zw0v3/meta": "{\"title\":\"Laptop\",\"goal\":\"Goal of Laptop\",\"createdBy\":\"user-1796567120974-tx230o\",\"createdAt\":1796567120974,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567120974-tx230o\",\"configuredAt\":1796567120974},\"publishedSynthesisId\":null,\"_originRef\":\"1410b66e-02f9-495d-893c-cfed77bff8b2\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567120974,\"actor\":\"user-1796567120974-tx230o\"}]}",
+    "ahp/models/model-1796567120974-8zw0v3/responseList": "[\"user-1796567120974-tx230o\"]",
+    "ahp/models/model-1796567120974-8zw0v3/responses/user-1796567120974-tx230o": "{\"userId\":\"user-1796567120974-tx230o\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567120974,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567120974-8zw0v3/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/models/model-1796567120975-yilurz/collaboratorList": "[\"user-1796567120974-tx230o\"]",
+    "ahp/models/model-1796567120975-yilurz/collaborators/user-1796567120974-tx230o": "{\"userId\":\"user-1796567120974-tx230o\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567120975-yilurz/meta": "{\"title\":\"Vendor\",\"goal\":\"Goal of Vendor\",\"createdBy\":\"user-1796567120974-tx230o\",\"createdAt\":1796567120975,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567120974-tx230o\",\"configuredAt\":1796567120975},\"publishedSynthesisId\":null,\"_originRef\":\"1410b66e-02f9-495d-893c-cfed77bff8b2\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567120975,\"actor\":\"user-1796567120974-tx230o\"}]}",
+    "ahp/models/model-1796567120975-yilurz/responseList": "[\"user-1796567120974-tx230o\"]",
+    "ahp/models/model-1796567120975-yilurz/responses/user-1796567120974-tx230o": "{\"userId\":\"user-1796567120974-tx230o\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567120975,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567120975-yilurz/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567120974-tx230o",
+    "ahp/storageMode": "cloud",
+    "ahp/suppressLocalStorageWarning": "true",
+    "ahp/tos-accepted-version": "10-26-2026",
+    "ahp/workspaceId": "1410b66e-02f9-495d-893c-cfed77bff8b2",
+    "spert_firstRun_seen": "true",
+    "spert-theme": "dark"
+  },
+  "session": {},
+  "account": {
+    "spertahp_projects/model-1796567120974-8zw0v3": {
+      "owner": "uid-u",
+      "members": {
+        "uid-u": "owner"
+      },
+      "title": "Laptop",
+      "goal": "Goal of Laptop",
+      "createdBy": "uid-u",
+      "createdAt": 1796567120974,
+      "updatedAt": "2026-12-06T14:25:20.977Z",
+      "status": "setup",
+      "completionTier": 4,
+      "synthesisStatus": null,
+      "disagreementConfig": {
+        "preset": "standard",
+        "thresholds": {
+          "agreement": 0.15,
+          "mild": 0.35
+        },
+        "configuredBy": "user-1796567120974-tx230o",
+        "configuredAt": 1796567120974
+      },
+      "publishedSynthesisId": null,
+      "criteria": [],
+      "alternatives": [],
+      "structureVersion": 0,
+      "collaborators": [
+        {
+          "userId": "uid-u",
+          "role": "owner",
+          "isVoting": true
+        }
+      ],
+      "responses": {
+        "uid-u": {
+          "userId": "uid-u",
+          "status": "in_progress",
+          "criteriaMatrix": {},
+          "alternativeMatrices": {},
+          "cr": {},
+          "lastModifiedAt": 1796567120974,
+          "structureVersionAtSubmission": 0
+        }
+      },
+      "synthesis": null,
+      "order": 0,
+      "_originRef": "1410b66e-02f9-495d-893c-cfed77bff8b2",
+      "_changeLog": [
+        {
+          "action": "created",
+          "timestamp": 1796567120974,
+          "actor": "uid-u"
+        },
+        {
+          "action": "uploaded",
+          "timestamp": 1796567120977,
+          "actor": "uid-u"
+        }
+      ],
+      "schemaVersion": 1
+    },
+    "spertahp_projects/model-1796567120975-yilurz": {
+      "owner": "uid-u",
+      "members": {
+        "uid-u": "owner"
+      },
+      "title": "Vendor",
+      "goal": "Goal of Vendor",
+      "createdBy": "uid-u",
+      "createdAt": 1796567120975,
+      "updatedAt": "2026-12-06T14:25:20.977Z",
+      "status": "setup",
+      "completionTier": 4,
+      "synthesisStatus": null,
+      "disagreementConfig": {
+        "preset": "standard",
+        "thresholds": {
+          "agreement": 0.15,
+          "mild": 0.35
+        },
+        "configuredBy": "user-1796567120974-tx230o",
+        "configuredAt": 1796567120975
+      },
+      "publishedSynthesisId": null,
+      "criteria": [],
+      "alternatives": [],
+      "structureVersion": 0,
+      "collaborators": [
+        {
+          "userId": "uid-u",
+          "role": "owner",
+          "isVoting": true
+        }
+      ],
+      "responses": {
+        "uid-u": {
+          "userId": "uid-u",
+          "status": "in_progress",
+          "criteriaMatrix": {},
+          "alternativeMatrices": {},
+          "cr": {},
+          "lastModifiedAt": 1796567120975,
+          "structureVersionAtSubmission": 0
+        }
+      },
+      "synthesis": null,
+      "order": 1,
+      "_originRef": "1410b66e-02f9-495d-893c-cfed77bff8b2",
+      "_changeLog": [
+        {
+          "action": "created",
+          "timestamp": 1796567120975,
+          "actor": "uid-u"
+        },
+        {
+          "action": "uploaded",
+          "timestamp": 1796567120977,
+          "actor": "uid-u"
+        }
+      ],
+      "schemaVersion": 1
+    }
+  }
+}

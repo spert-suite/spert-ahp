@@ -1,0 +1,88 @@
+{
+  "name": "F8-copy-shared-by-another",
+  "description": "uid-v uploaded it here and shared it with uid-u; uid-v's session lapsed with no list read.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567121011-ysj1yz\",\"title\":\"Shared plan\",\"status\":\"setup\",\"createdAt\":1796567121011,\"order\":0,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567121011-ysj1yz/collaboratorList": "[\"user-1796567121011-xj6qk6\"]",
+    "ahp/models/model-1796567121011-ysj1yz/collaborators/user-1796567121011-xj6qk6": "{\"userId\":\"user-1796567121011-xj6qk6\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567121011-ysj1yz/meta": "{\"title\":\"Shared plan\",\"goal\":\"Goal of Shared plan\",\"createdBy\":\"user-1796567121011-xj6qk6\",\"createdAt\":1796567121011,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567121011-xj6qk6\",\"configuredAt\":1796567121011},\"publishedSynthesisId\":null,\"_originRef\":\"8ebd06c5-9694-45be-87d3-70eab7893fc1\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567121011,\"actor\":\"user-1796567121011-xj6qk6\"}]}",
+    "ahp/models/model-1796567121011-ysj1yz/responseList": "[\"user-1796567121011-xj6qk6\"]",
+    "ahp/models/model-1796567121011-ysj1yz/responses/user-1796567121011-xj6qk6": "{\"userId\":\"user-1796567121011-xj6qk6\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567121011,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567121011-ysj1yz/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567121011-xj6qk6",
+    "ahp/storageMode": "local",
+    "ahp/workspaceId": "8ebd06c5-9694-45be-87d3-70eab7893fc1"
+  },
+  "session": {},
+  "account": {
+    "spertahp_projects/model-1796567121011-ysj1yz": {
+      "owner": "uid-v",
+      "members": {
+        "uid-v": "owner",
+        "uid-u": "editor"
+      },
+      "title": "Shared plan",
+      "goal": "Goal of Shared plan",
+      "createdBy": "uid-v",
+      "createdAt": 1796567121011,
+      "updatedAt": "2026-12-06T14:25:21.011Z",
+      "status": "setup",
+      "completionTier": 4,
+      "synthesisStatus": null,
+      "disagreementConfig": {
+        "preset": "standard",
+        "thresholds": {
+          "agreement": 0.15,
+          "mild": 0.35
+        },
+        "configuredBy": "user-1796567121011-xj6qk6",
+        "configuredAt": 1796567121011
+      },
+      "publishedSynthesisId": null,
+      "criteria": [],
+      "alternatives": [],
+      "structureVersion": 0,
+      "collaborators": [
+        {
+          "userId": "uid-v",
+          "role": "owner",
+          "isVoting": true
+        },
+        {
+          "userId": "uid-u",
+          "role": "editor",
+          "isVoting": true
+        }
+      ],
+      "responses": {
+        "uid-v": {
+          "userId": "uid-v",
+          "status": "in_progress",
+          "criteriaMatrix": {},
+          "alternativeMatrices": {},
+          "cr": {},
+          "lastModifiedAt": 1796567121011,
+          "structureVersionAtSubmission": 0
+        }
+      },
+      "synthesis": null,
+      "order": 0,
+      "_originRef": "8ebd06c5-9694-45be-87d3-70eab7893fc1",
+      "_changeLog": [
+        {
+          "action": "created",
+          "timestamp": 1796567121011,
+          "actor": "uid-v"
+        },
+        {
+          "action": "uploaded",
+          "timestamp": 1796567121011,
+          "actor": "uid-v"
+        }
+      ],
+      "schemaVersion": 1
+    }
+  }
+}

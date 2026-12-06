@@ -1,0 +1,29 @@
+{
+  "name": "F1-signed-out-local",
+  "description": "Never signed in; two decisions and every per-device preference.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/exportAttribution": "{\"name\":\"Ana Ruiz\",\"identifier\":\"S1234\"}",
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567120953-1y02dc\",\"title\":\"Laptop\",\"status\":\"setup\",\"createdAt\":1796567120953,\"order\":0,\"role\":\"owner\"},{\"modelId\":\"model-1796567120956-n1vadk\",\"title\":\"Vendor\",\"status\":\"setup\",\"createdAt\":1796567120956,\"order\":1,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567120953-1y02dc/collaboratorList": "[\"user-1796567120950-0o3e1m\"]",
+    "ahp/models/model-1796567120953-1y02dc/collaborators/user-1796567120950-0o3e1m": "{\"userId\":\"user-1796567120950-0o3e1m\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567120953-1y02dc/meta": "{\"title\":\"Laptop\",\"goal\":\"Goal of Laptop\",\"createdBy\":\"user-1796567120950-0o3e1m\",\"createdAt\":1796567120953,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567120950-0o3e1m\",\"configuredAt\":1796567120953},\"publishedSynthesisId\":null,\"_originRef\":\"c02210c3-a676-40bd-a40d-655a1e853a66\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567120953,\"actor\":\"user-1796567120950-0o3e1m\"}]}",
+    "ahp/models/model-1796567120953-1y02dc/responseList": "[\"user-1796567120950-0o3e1m\"]",
+    "ahp/models/model-1796567120953-1y02dc/responses/user-1796567120950-0o3e1m": "{\"userId\":\"user-1796567120950-0o3e1m\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567120954,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567120953-1y02dc/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/models/model-1796567120956-n1vadk/collaboratorList": "[\"user-1796567120950-0o3e1m\"]",
+    "ahp/models/model-1796567120956-n1vadk/collaborators/user-1796567120950-0o3e1m": "{\"userId\":\"user-1796567120950-0o3e1m\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567120956-n1vadk/meta": "{\"title\":\"Vendor\",\"goal\":\"Goal of Vendor\",\"createdBy\":\"user-1796567120950-0o3e1m\",\"createdAt\":1796567120956,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567120950-0o3e1m\",\"configuredAt\":1796567120956},\"publishedSynthesisId\":null,\"_originRef\":\"c02210c3-a676-40bd-a40d-655a1e853a66\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567120956,\"actor\":\"user-1796567120950-0o3e1m\"}]}",
+    "ahp/models/model-1796567120956-n1vadk/responseList": "[\"user-1796567120950-0o3e1m\"]",
+    "ahp/models/model-1796567120956-n1vadk/responses/user-1796567120950-0o3e1m": "{\"userId\":\"user-1796567120950-0o3e1m\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567120956,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567120956-n1vadk/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567120950-0o3e1m",
+    "ahp/suppressLocalStorageWarning": "true",
+    "ahp/workspaceId": "c02210c3-a676-40bd-a40d-655a1e853a66",
+    "spert_firstRun_seen": "true",
+    "spert-theme": "dark"
+  },
+  "session": {},
+  "account": {}
+}
