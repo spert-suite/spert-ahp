@@ -92,7 +92,7 @@ export default function UploadDialog() {
     closeUpload();
   };
 
-  useDialog(ref, titleRef, () => void close(), phase === 'moving', phase);
+  useDialog(ref, titleRef, () => void close(), phase === 'moving', `${upload.open}:${phase}`);
 
   if (!upload.open || !user || !(adapter instanceof FirestoreAdapter)) return null;
   const email = user.email ?? '';

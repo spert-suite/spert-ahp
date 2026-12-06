@@ -117,7 +117,8 @@ export default function AccountDialog() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const signedIn = status === 'signedIn' && user !== null;
-  useDialog(ref, titleRef, closeAccountDialog, signingOut || busy !== null || asking, signedIn);
+  // The focus key changes when the dialog opens and when it switches view, so focus starts on the title each time (§5).
+  useDialog(ref, titleRef, closeAccountDialog, signingOut || busy !== null || asking, `${dialogOpen}:${signedIn}`);
 
   if (!dialogOpen || status === 'restoring') return null;
 

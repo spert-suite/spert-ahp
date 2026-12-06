@@ -32,6 +32,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe('T7: the Account dialog’s keyboard (§5: held here, not by frame-check)', () => {
+  it('focus starts on the title, Tab stays inside, Escape closes and focus returns to the chip', async () => {
+    seedAdopted('local');
+    mountApp();
+    await flush();
+    chip().focus();
+    fireEvent.click(chip());
+    await flush();
+    const d = accountDialog()!;
+    expect(document.activeElement?.textContent).toBe('Sign in');
+    expect(d.contains(document.activeElement)).toBe(true);
+    const focusable = Array.from(d.querySelectorAll<HTMLElement>('button:not([disabled])'));
+    focusable.at(-1)!.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(focusable[0]);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await flush();
+    expect(accountDialog()).toBeNull();
+    expect(document.activeElement).toBe(chip());
+  });
+});
+
 describe('T7: the chip', () => {
   it('Restoring: "Account", named "Account, checking sign-in", aria-disabled, never hidden; then Signed in', async () => {
     seedAdopted('cloud');
