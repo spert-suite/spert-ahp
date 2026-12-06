@@ -27,25 +27,33 @@ afterEach(() => vi.unstubAllGlobals());
 
 const ACCOUNT_IDS = ['acct-owned-1', 'acct-shared-2'];
 
-/** Every (key, where) at which an account id appears outside the allowed places. */
-function strayAccountIds(): string[] {
-  const out: string[] = [];
-  const keptCopy = (id: string) =>
-    Object.keys(localStorage).some((k) => k.startsWith('ahp/acct/upload/') && k.endsWith('/' + id) && JSON.parse(localStorage.getItem(k)!).state === 'kept');
+const EXCEPTION_PREFIXES = ['ahp/acct/upload/', 'ahp/acct/held/', 'ahp/acct/dismissed/'];
+
+/** This browser keeps `id` as a kept copy for some account (the recognised old-upload copy). */
+function isKeptCopy(id: string): boolean {
+  return Object.keys(localStorage).some(
+    (k) => k.startsWith('ahp/acct/upload/') && k.endsWith('/' + id) && JSON.parse(localStorage.getItem(k)!).state === 'kept',
+  );
+}
+
+/** The browser store's own keys for a kept copy whose id is an account id. */
+function allowedOwnCopy(key: string, id: string): boolean {
+  return (key.startsWith('ahp/models/' + id + '/') || key === 'ahp/modelIndex') && isKeptCopy(id);
+}
+
+function entries(): [string, string][] {
+  const out: [string, string][] = [];
   for (const store of [localStorage, sessionStorage]) {
-    for (let i = 0; i < store.length; i++) {
-      const k = store.key(i)!;
-      const v = store.getItem(k) ?? '';
-      if (k.startsWith('ahp/acct/upload/') || k.startsWith('ahp/acct/held/') || k.startsWith('ahp/acct/dismissed/')) continue;
-      for (const id of ACCOUNT_IDS) {
-        if (!k.includes(id) && !v.includes(id)) continue;
-        const own = k.startsWith('ahp/models/' + id + '/') || k === 'ahp/modelIndex';
-        if (own && keptCopy(id)) continue;
-        out.push(k + ' ~ ' + id);
-      }
-    }
+    for (let i = 0; i < store.length; i++) out.push([store.key(i)!, store.getItem(store.key(i)!) ?? '']);
   }
   return out;
+}
+
+/** Every (key, id) at which an account id appears outside the allowed places. */
+function strayAccountIds(): string[] {
+  return entries()
+    .filter(([k]) => !EXCEPTION_PREFIXES.some((p) => k.startsWith(p)))
+    .flatMap(([k, v]) => ACCOUNT_IDS.filter((id) => (k.includes(id) || v.includes(id)) && !allowedOwnCopy(k, id)).map((id) => k + ' ~ ' + id));
 }
 
 async function loadedAccount(): Promise<void> {

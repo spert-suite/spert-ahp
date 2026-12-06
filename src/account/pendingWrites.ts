@@ -81,9 +81,13 @@ export function hasUnconfirmedWrites(): boolean {
   return unconfirmed.size > 0 || inflight.size > 0;
 }
 
-/** Called when a session ends or starts: nothing pending belongs to the next one. */
+/**
+ * Called when a session ends or starts: nothing pending belongs to the next one. Writes still in flight from the last
+ * session are forgotten too, or a write that never settles (offline) would hold up every later sign-out.
+ */
 export function resetPendingWrites(): void {
   unconfirmed.clear();
+  inflight.clear();
 }
 
 export function registerFlushParticipant(p: FlushParticipant): () => void {
