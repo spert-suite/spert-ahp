@@ -13,6 +13,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.23.1',
+    date: '2026-12-06',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'The ® in the Account, Sign in and Terms windows now sits beside “SPERT”, at the size of the text around it. Since v0.23.0 it floated well above the line, nearly full size. The invitation banner and the error page had the same fault, and are fixed too.',
+        ],
+      },
+      {
+        title: 'Notes',
+        items: [
+          'Internal: a ® in running text now takes the About page\'s proportions (0.6 of the text size, raised 0.4) instead of the header title\'s fixed size. The suite\'s shared frame stylesheet is unchanged. Tests: 96 files and 817 tests before, 97 and 821 after. No dependency, Firestore or legal-document change. Exports carry the app version, now 0.23.1.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.23.0',
     date: '2026-12-06',
     sections: [

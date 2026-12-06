@@ -1,5 +1,15 @@
 # SPERT® AHP — Changelog
 
+## v0.23.1 (December 6, 2026)
+
+The ® in the account windows now sits beside its word, at the size of the text.
+
+### Fixed
+- **The ® in the Account, Sign in and Terms windows now sits beside “SPERT”, at the size of the text around it.** Since v0.23.0 it floated well above the line, nearly full size. The invitation banner and the error page had the same fault, and are fixed too.
+
+### Notes
+- Internal: a ® in running text now takes the About page's proportions (0.6 of the text size, raised 0.4) instead of the header title's fixed size. The suite's shared frame stylesheet is unchanged. Tests: 96 files and 817 tests before, 97 and 821 after. No dependency, Firestore or legal-document change. Exports carry the app version, now 0.23.1.
+
 ## v0.23.0 (December 6, 2026)
 
 Signing in now means your account: signed in, SPERT® AHP shows the decisions in your account; signed out, it shows the decisions saved in this browser.
