@@ -10,7 +10,9 @@ import { useStorage } from '../../contexts/StorageContext';
 import { useDragReorder } from '../../hooks/useDragReorder';
 import { useImportState } from '../../hooks/useImportState';
 import ImportPreviewSection from './ImportPreviewSection';
-import LocalUploadOffer from './LocalUploadOffer';
+import { useAccount } from '../../contexts/accountContextValue';
+import { isKeptCopy } from '../../account/records';
+import { KEPT_COPY_MARKER } from '../../lib/spert-account';
 import HeadingRow from '../shell/HeadingRow';
 import { TrashIcon } from '../icons/TrashIcon';
 import { LeaveIcon } from '../icons/LeaveIcon';
@@ -40,6 +42,7 @@ function yyyymmdd(): string {
 export default function DashboardPanel({ ahpState, userId, onDecisionOpened, leftNotice, onLeft }: DashboardPanelProps) {
   const { user } = useAuth();
   const { mode, cloudDataLoaded, setCloudDataLoaded } = useStorage();
+  const { listVersion } = useAccount();
   const [savedModels, setSavedModels] = useState<ModelIndexEntry[]>([]);
   const [isExportingAll, setIsExportingAll] = useState(false);
   const [exportAllError, setExportAllError] = useState<string | null>(null);
@@ -58,16 +61,20 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
   // from a prior adapter from setting the new adapter's gate.
   useEffect(() => {
     let cancelled = false;
-    void ahpState.storage.listModels().then((models) => {
-      if (cancelled) return;
-      setSavedModels(models);
-      // No-op in local mode (state already true); React bails out of re-render.
-      setCloudDataLoaded(true);
-    });
+    ahpState.storage.listModels().then(
+      (models) => {
+        if (cancelled) return;
+        setSavedModels(models);
+        // No-op in local mode (state already true); React bails out of re-render.
+        setCloudDataLoaded(true);
+      },
+      (err: unknown) => console.error('[DashboardPanel] listModels failed:', (err as { code?: string }).code ?? 'unknown'),
+    );
     return () => {
       cancelled = true;
     };
-  }, [ahpState.storage, setCloudDataLoaded]);
+    // listVersion: a move into the account (ACCT26) changed this list under the page.
+  }, [ahpState.storage, setCloudDataLoaded, listVersion]);
 
   // Re-fetch the model list when AuthContext claims pending invitations OR
   // when an import writes new/replaced models (useImportState dispatches the
@@ -230,22 +237,6 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
         </div>
       )}
 
-      {mode === 'cloud' && !cloudDataLoaded && (
-        <p
-          role="status"
-          aria-live="polite"
-          className="sf-below text-xs text-amber-600 dark:text-amber-400"
-        >
-          Cloud decisions are still loading — import will be available in a moment.
-        </p>
-      )}
-      {mode === 'cloud' && (
-        <LocalUploadOffer
-          onUploaded={() => {
-            void ahpState.storage.listModels().then(setSavedModels);
-          }}
-        />
-      )}
       {importState.importError && (
         <div
           role="alert"
@@ -319,6 +310,13 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
                     <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                       Created {new Date(m.createdAt).toLocaleDateString()}
                     </div>
+                    {/* ACCT26 §7.4: a copy this browser kept of a decision moved into an account (and v0.22.0's
+                        uploads, recognised as such), shown signed out. */}
+                    {mode === 'local' && isKeptCopy(m.modelId) && (
+                      <div className="text-xs text-gray-600 dark:text-gray-400 mt-1" data-kept-copy="">
+                        {KEPT_COPY_MARKER}
+                      </div>
+                    )}
                   </div>
                 </div>
                 {/* v0.21.8: ONE corner icon, decided by the owner FIELD (tileCorner.ts): Delete in local storage and for the

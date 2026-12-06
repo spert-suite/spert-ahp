@@ -3,6 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { registerFlushParticipant } from '../account/pendingWrites';
 import type { ChangeEvent, FocusEvent, KeyboardEvent } from 'react';
 
 /**
@@ -44,6 +45,23 @@ export function useBufferedField({
   useEffect(() => {
     if (!isFocusedRef.current) setDraft(storeValue);
   }, [storeValue]);
+
+  // ACCT26 (ACCOUNT-CONTRACT §8.1, corrected at the AHP pilot): a focused field's uncommitted draft is a pending write.
+  // Saving it commits the draft and leaves the field focused. Reads go through refs.
+  const storeValueRef = useRef(storeValue);
+  useEffect(() => {
+    storeValueRef.current = storeValue;
+  }, [storeValue]);
+  useEffect(
+    () =>
+      registerFlushParticipant({
+        hasPending: () => isFocusedRef.current && draftRef.current !== storeValueRef.current,
+        save: () => {
+          if (isFocusedRef.current && draftRef.current !== storeValueRef.current) onCommitRef.current(draftRef.current);
+        },
+      }),
+    [],
+  );
 
   // Commit on unmount if focused. Empty deps: all reads go through refs.
   useEffect(() => {

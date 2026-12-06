@@ -25,7 +25,12 @@ import { useUserId } from './hooks/useUserId';
 import { useAHP } from './hooks/useAHP';
 import { useTheme } from './hooks/useTheme';
 import { useStorage } from './contexts/StorageContext';
-import { registerSignOutCleanup } from './lib/signOutCleanupRegistry';
+import { useAuth } from './contexts/AuthContext';
+import { registerGoToCollection } from './account/pendingWrites';
+import AccountDialog from './components/account/AccountDialog';
+import UploadDialog from './components/account/UploadDialog';
+import { CandidatesLine, MovedLineNotice, SignOutNotice } from './components/account/AccountNotices';
+import { UnreachableBody, WaitingBody } from './components/account/AccountBody';
 import { leftNotice as leftNoticeText } from './lib/leaveDecision';
 
 type Page = TabName | 'Changelog';
@@ -50,19 +55,23 @@ export default function App() {
   };
   const userId = useUserId();
   const ahpState = useAHP(userId);
-  const { mode } = useStorage();
+  const { mode, accountLoad } = useStorage();
+  const { status, announcement } = useAuth();
   useTheme(); // Initialize theme on mount
 
-  // Register the in-memory state reset with the centralized sign-out registry.
-  // The ref indirection keeps the registered callback stable while still
-  // dispatching through the latest closeModel identity.
+  // ACCT26 (§6.2 step 3, §8 step 6): signing in, signing out and a change of person close the open decision and go to
+  // the collection screen. The ref indirection keeps the registered callback stable while dispatching through the
+  // latest closeModel identity.
   const closeModelRef = useRef(ahpState.closeModel);
   useEffect(() => {
     closeModelRef.current = ahpState.closeModel;
   }, [ahpState.closeModel]);
   useEffect(() => {
-    const deregister = registerSignOutCleanup(() => closeModelRef.current());
-    return deregister;
+    return registerGoToCollection(() => {
+      closeModelRef.current();
+      setLeftNotice(null);
+      setActivePageState('Decisions');
+    });
   }, []);
 
   // C4: on cloud→local mode transition, close any open cloud model so the
@@ -99,6 +108,24 @@ export default function App() {
   const renderContent = () => {
     switch (activePage) {
       case 'Decisions':
+        // ACCT26 (§9.1, I10; §9.4, I11): while restoring or loading the account the body waits, and an account that
+        // cannot be reached is said so, never shown as an empty list.
+        if (status === 'restoring' || accountLoad === 'loading') {
+          return (
+            <>
+              <HeadingRow>Decisions</HeadingRow>
+              <WaitingBody />
+            </>
+          );
+        }
+        if (accountLoad === 'unreachable') {
+          return (
+            <>
+              <HeadingRow>Decisions</HeadingRow>
+              <UnreachableBody />
+            </>
+          );
+        }
         return (
           <DashboardPanel
             ahpState={ahpState}
@@ -156,10 +183,7 @@ export default function App() {
     <div className="sf-app" data-sf="app">
       <a href="#main" className="sf-skip" data-sf="skip">Skip to main content</a>
 
-      <AppHeader
-        onOpenSettings={() => setActivePage('Settings')}
-        onNavigateHome={handleNavigateHome}
-      />
+      <AppHeader onNavigateHome={handleNavigateHome} />
 
       <AppTabBar
         activePage={activePage}
@@ -167,12 +191,16 @@ export default function App() {
         onSelect={setActivePage}
       />
 
-      {/* App-wide notices, in suite order: invitation, terms, caution. Other app-wide banners (CloudLoadNotice)
-          follow the group. An empty slot takes no space. */}
+      {/* App-wide notices, in the account contract's order (§11.1): invitation, first run, Terms sign-out or signed
+          out elsewhere, the local-storage caution, the moved line, and on the Decisions page the candidates line.
+          Other app-wide banners (CloudLoadNotice) follow the group. An empty slot takes no space. */}
       <div className="sf-col sf-notices" data-sf="notices">
         <InvitationBanner />
         <FirstRunBanner />
+        <SignOutNotice />
         <LocalStorageCaution />
+        <MovedLineNotice />
+        {activePage === 'Decisions' && <CandidatesLine />}
         {ahpState.modelId && <CloudLoadNotice modelId={ahpState.modelId} title={ahpState.model?.title ?? ''} />}
       </div>
 
@@ -188,6 +216,13 @@ export default function App() {
       </main>
 
       <AppFooter onNavigate={(p) => setActivePage(p as Page)} />
+
+      {/* §8.1: "Signed out. Showing the decisions saved in this browser." */}
+      <div className="sf-sr" aria-live="polite" data-account-announcement="">
+        {announcement}
+      </div>
+      <AccountDialog />
+      <UploadDialog />
     </div>
   );
 }

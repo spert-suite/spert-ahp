@@ -1,0 +1,24 @@
+{
+  "name": "F10-session-dismissals-invite",
+  "description": "\"Keep on this browser\" in this tab, and a pending invite token.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567121014-s3t7du\",\"title\":\"Kept on this browser\",\"status\":\"setup\",\"createdAt\":1796567121014,\"order\":0,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567121014-s3t7du/collaboratorList": "[\"user-1796567121014-achubn\"]",
+    "ahp/models/model-1796567121014-s3t7du/collaborators/user-1796567121014-achubn": "{\"userId\":\"user-1796567121014-achubn\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567121014-s3t7du/meta": "{\"title\":\"Kept on this browser\",\"goal\":\"Goal of Kept on this browser\",\"createdBy\":\"user-1796567121014-achubn\",\"createdAt\":1796567121014,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567121014-achubn\",\"configuredAt\":1796567121014},\"publishedSynthesisId\":null,\"_originRef\":\"d1c57b7e-edfb-4a6a-b7e2-81dbb2931ed5\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567121014,\"actor\":\"user-1796567121014-achubn\"}]}",
+    "ahp/models/model-1796567121014-s3t7du/responseList": "[\"user-1796567121014-achubn\"]",
+    "ahp/models/model-1796567121014-s3t7du/responses/user-1796567121014-achubn": "{\"userId\":\"user-1796567121014-achubn\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567121014,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567121014-s3t7du/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567121014-achubn",
+    "ahp/storageMode": "cloud",
+    "ahp/tos-accepted-version": "10-26-2026",
+    "ahp/workspaceId": "d1c57b7e-edfb-4a6a-b7e2-81dbb2931ed5"
+  },
+  "session": {
+    "ahp/uploadOfferKept/uid-u": "[\"model-1796567121014-s3t7du\"]",
+    "spert:pendingInviteToken": "tok-456"
+  },
+  "account": {}
+}

@@ -1,0 +1,24 @@
+{
+  "name": "F11-missing-meta",
+  "description": "One decision lost its meta key (a quota failure, say); the index still names it.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567121016-20lazh\",\"title\":\"Half written\",\"status\":\"setup\",\"createdAt\":1796567121016,\"order\":0,\"role\":\"owner\"},{\"modelId\":\"model-1796567121017-9ok2h1\",\"title\":\"Whole\",\"status\":\"setup\",\"createdAt\":1796567121017,\"order\":1,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567121016-20lazh/collaboratorList": "[\"user-1796567121016-npylot\"]",
+    "ahp/models/model-1796567121016-20lazh/collaborators/user-1796567121016-npylot": "{\"userId\":\"user-1796567121016-npylot\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567121016-20lazh/responseList": "[\"user-1796567121016-npylot\"]",
+    "ahp/models/model-1796567121016-20lazh/responses/user-1796567121016-npylot": "{\"userId\":\"user-1796567121016-npylot\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567121016,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567121016-20lazh/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/models/model-1796567121017-9ok2h1/collaboratorList": "[\"user-1796567121016-npylot\"]",
+    "ahp/models/model-1796567121017-9ok2h1/collaborators/user-1796567121016-npylot": "{\"userId\":\"user-1796567121016-npylot\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567121017-9ok2h1/meta": "{\"title\":\"Whole\",\"goal\":\"Goal of Whole\",\"createdBy\":\"user-1796567121016-npylot\",\"createdAt\":1796567121017,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567121016-npylot\",\"configuredAt\":1796567121017},\"publishedSynthesisId\":null,\"_originRef\":\"506385c1-9875-4b57-9432-c6b82d241463\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567121017,\"actor\":\"user-1796567121016-npylot\"}]}",
+    "ahp/models/model-1796567121017-9ok2h1/responseList": "[\"user-1796567121016-npylot\"]",
+    "ahp/models/model-1796567121017-9ok2h1/responses/user-1796567121016-npylot": "{\"userId\":\"user-1796567121016-npylot\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567121017,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567121017-9ok2h1/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567121016-npylot",
+    "ahp/workspaceId": "506385c1-9875-4b57-9432-c6b82d241463"
+  },
+  "session": {},
+  "account": {}
+}

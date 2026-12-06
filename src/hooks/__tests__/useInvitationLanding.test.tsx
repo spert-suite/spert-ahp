@@ -5,8 +5,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { User } from 'firebase/auth';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { TestProviders } from '../../__tests__/test-utils';
+import { authValue, storageValue } from '../../__tests__/contextValues';
 import { AuthContext } from '../../contexts/AuthContext';
 import { StorageContext } from '../../contexts/StorageContext';
 import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
@@ -155,108 +156,19 @@ describe('useInvitationLanding', () => {
     expect(sessionStorage.getItem('spert:pendingInviteToken')).toBeNull();
   });
 
-  // ─── auto-switchMode('cloud') on ?invite= detection ─────────
+  // ─── ACCT26 §10: the empty-browser auto-switch to cloud is deleted ─────────
+  // Until v0.22.0 a landing with no local decisions flipped the stored mode to 'cloud'. There is no mode any more:
+  // signing in means the account (D1), so a landing writes nothing but the invite token.
 
-  function makeWrapperWithStorage(opts: {
-    isCloudAvailable: boolean;
-    switchMode: (mode: 'local' | 'cloud') => void;
-  }) {
-    return function Wrapper({ children }: { children: ReactNode }) {
-      const adapter = new LocalStorageAdapter();
-      return (
-        <AuthContext.Provider
-          value={{
-            user: null,
-            loading: false,
-            firebaseAvailable: opts.isCloudAvailable,
-            signInError: null,
-            clearSignInError: () => {},
-            signInWithGoogle: async () => {},
-            signInWithMicrosoft: async () => {},
-            signOut: async () => {},
-          }}
-        >
-          <StorageContext.Provider
-            value={{
-              adapter,
-              mode: 'local',
-              isCloudAvailable: opts.isCloudAvailable,
-              switchMode: opts.switchMode,
-              cloudDataLoaded: true,
-              setCloudDataLoaded: () => {},
-            }}
-          >
-            {children}
-          </StorageContext.Provider>
-        </AuthContext.Provider>
-      );
-    };
-  }
-
-  it("calls switchMode('cloud') when ?invite= is detected and cloud is available with no local projects", async () => {
+  it('a landing writes only the invite token: no storage mode, nothing else', async () => {
     setUrl('/?invite=tok123');
-    const switchMode = vi.fn();
-    renderHook(() => useInvitationLanding(), {
-      wrapper: makeWrapperWithStorage({ isCloudAvailable: true, switchMode }),
-    });
-    // hasLocalProjects() is async; waitFor lets the fire-and-forget
-    // promise resolve before asserting.
-    await waitFor(() => {
-      expect(switchMode).toHaveBeenCalledWith('cloud');
-    });
-  });
-
-  // Lesson 28 gate: never silently flip to cloud when the device has
-  // existing local projects — that would orphan the user's local data.
-  it('does NOT call switchMode when local projects exist (Lesson 28 gate)', async () => {
-    setUrl('/?invite=tok123');
-    // Pre-populate the localStorage modelIndex that hasLocalProjects() reads.
-    localStorage.setItem(
-      'ahp/modelIndex',
-      JSON.stringify([
-        { modelId: 'm1', title: 'Existing local', status: 'draft', createdAt: 1, order: 0 },
-      ]),
-    );
-    const switchMode = vi.fn();
-    renderHook(() => useInvitationLanding(), {
-      wrapper: makeWrapperWithStorage({ isCloudAvailable: true, switchMode }),
-    });
-    // Give the async hasLocalProjects() check a chance to resolve.
-    await new Promise((r) => setTimeout(r, 10));
-    expect(switchMode).not.toHaveBeenCalled();
-  });
-
-  it('does not call switchMode when cloud is unavailable (Firebase not configured)', async () => {
-    setUrl('/?invite=tok123');
-    const switchMode = vi.fn();
-    renderHook(() => useInvitationLanding(), {
-      wrapper: makeWrapperWithStorage({ isCloudAvailable: false, switchMode }),
-    });
-    await new Promise((r) => setTimeout(r, 10));
-    expect(switchMode).not.toHaveBeenCalled();
-  });
-
-  it('does not call switchMode when no ?invite= param is present', async () => {
-    setUrl('/');
-    const switchMode = vi.fn();
-    renderHook(() => useInvitationLanding(), {
-      wrapper: makeWrapperWithStorage({ isCloudAvailable: true, switchMode }),
-    });
-    await new Promise((r) => setTimeout(r, 10));
-    expect(switchMode).not.toHaveBeenCalled();
-  });
-
-  it('does not call switchMode on dismiss', async () => {
-    setUrl('/?invite=tok123');
-    const switchMode = vi.fn();
-    const { result } = renderHook(() => useInvitationLanding(), {
-      wrapper: makeWrapperWithStorage({ isCloudAvailable: true, switchMode }),
-    });
-    await waitFor(() => expect(switchMode).toHaveBeenCalledTimes(1));
-    act(() => {
-      result.current.dismiss();
-    });
-    expect(switchMode).toHaveBeenCalledTimes(1);
+    const { result } = renderHook(() => useInvitationLanding(), { wrapper: TestProviders });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(result.current.state.kind).toBe('pre_auth');
+    expect(localStorage.getItem('ahp/storageMode')).toBeNull();
+    // The only key is the browser store's own schema version (the test's LocalStorageAdapter writes it).
+    expect(Object.keys(localStorage).filter((k) => k !== 'ahp/schemaVersion')).toEqual([]);
+    expect(sessionStorage.getItem('spert:pendingInviteToken')).toBe('tok123');
   });
 
   // ─── v0.12.1: pre_auth → idle when user signs in but no claim event arrives ──
@@ -266,26 +178,10 @@ describe('useInvitationLanding', () => {
       const adapter = new LocalStorageAdapter();
       return (
         <AuthContext.Provider
-          value={{
-            user: getUser(),
-            loading: false,
-            firebaseAvailable: true,
-            signInError: null,
-            clearSignInError: () => {},
-            signInWithGoogle: async () => {},
-            signInWithMicrosoft: async () => {},
-            signOut: async () => {},
-          }}
+          value={authValue({ user: getUser(), firebaseAvailable: true })}
         >
           <StorageContext.Provider
-            value={{
-              adapter,
-              mode: 'local',
-              isCloudAvailable: true,
-              switchMode: () => {},
-              cloudDataLoaded: true,
-              setCloudDataLoaded: () => {},
-            }}
+            value={storageValue(adapter, { isCloudAvailable: true })}
           >
             {children}
           </StorageContext.Provider>
@@ -418,26 +314,10 @@ describe('useInvitationLanding — WI-3 outcomes', () => {
       const adapter = new LocalStorageAdapter();
       return (
         <AuthContext.Provider
-          value={{
-            user: getUser(),
-            loading: false,
-            firebaseAvailable: true,
-            signInError: null,
-            clearSignInError: () => {},
-            signInWithGoogle: async () => {},
-            signInWithMicrosoft: async () => {},
-            signOut: async () => {},
-          }}
+          value={authValue({ user: getUser(), firebaseAvailable: true })}
         >
           <StorageContext.Provider
-            value={{
-              adapter,
-              mode: 'local',
-              isCloudAvailable: false,
-              switchMode: () => {},
-              cloudDataLoaded: true,
-              setCloudDataLoaded: () => {},
-            }}
+            value={storageValue(adapter, { isCloudAvailable: false })}
           >
             {children}
           </StorageContext.Provider>

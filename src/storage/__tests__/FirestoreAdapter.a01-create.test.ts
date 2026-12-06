@@ -50,14 +50,12 @@ vi.mock('../../lib/callables', () => ({
 }));
 
 import { FirestoreAdapter } from '../FirestoreAdapter';
-import { clearConfirmedCloudIds, getConfirmedCloudIds } from '../confirmedCloudIds';
 import { createModelDoc, createStructureDoc, createResponseDoc } from '../../core/models/AHPModel';
 
 const UID = 'uploader-uid';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  clearConfirmedCloudIds();
 });
 
 describe('createModelFromBundle names only its creator in members (A-01)', () => {
@@ -81,21 +79,36 @@ describe('createModelFromBundle names only its creator in members (A-01)', () =>
   });
 });
 
-describe('listModelIdsFromServer', () => {
-  it('reads from the server with the membership filter and records the ids', async () => {
-    const ids = await new FirestoreAdapter(UID).listModelIdsFromServer();
+describe('listModelsFromServer (ACCT26: the first account load, I11)', () => {
+  it('reads from the server with the membership filter, never from the cache', async () => {
+    getDocsFromServerMock.mockResolvedValueOnce({
+      forEach: (fn: (s: { id: string; data: () => Record<string, unknown> }) => void) => {
+        for (const id of ['cloud-1', 'cloud-2']) {
+          fn({
+            id,
+            data: () => ({
+              owner: UID,
+              members: { [UID]: 'owner' },
+              title: id,
+              status: 'draft',
+              createdAt: 1,
+              _originRef: 'ws-1',
+            }),
+          });
+        }
+      },
+    });
+    const entries = await new FirestoreAdapter(UID).listModelsFromServer();
 
-    expect(ids).toEqual(['cloud-1', 'cloud-2']);
+    expect(entries.map((e) => e.modelId)).toEqual(['cloud-1', 'cloud-2']);
+    expect(entries[0]?.originRef).toBe('ws-1');
     expect(getDocsFromServerMock).toHaveBeenCalledTimes(1);
     expect(getDocsMock).not.toHaveBeenCalled();
     expect(whereMock.mock.calls).toEqual([[`members.${UID}`, 'in', ['owner', 'editor', 'viewer']]]);
-    expect(getConfirmedCloudIds()).toEqual(new Set(['cloud-1', 'cloud-2']));
   });
 
-  it('offline: rejects (never an empty cached list) and records nothing', async () => {
+  it('offline: rejects, never an empty cached list', async () => {
     getDocsFromServerMock.mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'unavailable' }));
-
-    await expect(new FirestoreAdapter(UID).listModelIdsFromServer()).rejects.toThrow('offline');
-    expect(getConfirmedCloudIds()).toBeNull();
+    await expect(new FirestoreAdapter(UID).listModelsFromServer()).rejects.toThrow('offline');
   });
 });

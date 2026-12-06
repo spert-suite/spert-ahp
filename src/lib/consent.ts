@@ -25,37 +25,34 @@ export function recordLocalAcceptance(): void {
   localStorage.setItem(LS_TOS_ACCEPTED_VERSION, TOS_VERSION);
 }
 
-/** Set the write-pending flag before Firebase Auth fires.
- *  Survives the popup round-trip so onAuthStateChanged can detect that this
- *  particular sign-in was preceded by an explicit consent. */
-export function setWritePending(): void {
+/**
+ * The pending acceptance write (ACCT26, ACCOUNT-CONTRACT §6.3, §9.1). Its value is the uid whose `users/{uid}` record
+ * still has to be written: set before an interactive sign-in's write, cleared when it lands. While it names this
+ * account, the Terms check passes without reading, and the write is retried after the load settles, unawaited.
+ * (Until v0.22.0 this key held 'true' before every popup; the boot phase removes a leftover 'true'.)
+ */
+export function setPendingAcceptanceWrite(uid: string): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(LS_TOS_WRITE_PENDING, 'true');
+  localStorage.setItem(LS_TOS_WRITE_PENDING, uid);
 }
 
-/** Read and clear the write-pending flag. */
-export function consumeWritePending(): boolean {
+export function pendingAcceptanceWriteFor(uid: string): boolean {
   if (typeof window === 'undefined') return false;
-  const pending = localStorage.getItem(LS_TOS_WRITE_PENDING) === 'true';
-  if (pending) localStorage.removeItem(LS_TOS_WRITE_PENDING);
-  return pending;
+  return localStorage.getItem(LS_TOS_WRITE_PENDING) === uid;
 }
 
-/** Read the write-pending flag without clearing it. */
-export function peekWritePending(): boolean {
-  if (typeof window === 'undefined') return false;
-  return localStorage.getItem(LS_TOS_WRITE_PENDING) === 'true';
-}
-
-/** Clear the write-pending flag without touching any other consent state.
- *  Used by the popup-failure catch path so a failed sign-in does not leave
- *  the flag lingering for the next auth event. */
-export function clearWritePending(): void {
+export function clearPendingAcceptanceWrite(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(LS_TOS_WRITE_PENDING);
 }
 
-/** Clear all local consent state — used on consent-version mismatch sign-out. */
+/** A load that settles signed out (§9.3): the stored acceptance goes; a pending write for an account stays. */
+export function clearLocalAcceptance(): void {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem(LS_TOS_ACCEPTED_VERSION);
+}
+
+/** Every sign-out (§8 step 4): the stored acceptance and any pending write go. */
 export function clearLocalConsent(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(LS_TOS_ACCEPTED_VERSION);

@@ -23,7 +23,8 @@ import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/cal
 import { createResponseDoc } from '../core/models/AHPModel';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
-import { recordConfirmedCloudIds } from './confirmedCloudIds';
+import { trackWrite, type WriteIntent } from '../account/pendingWrites';
+import { currentUid } from '../account/session';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import {
   serializeSynthesisForFirestore,
@@ -213,8 +214,8 @@ function unwrapStructure(d: FirestoreModelDoc): StructureDoc {
  */
 export type ModelBundle = AHPExportBundle;
 
-export class FirestoreAdapter implements StorageAdapter {
-  constructor(private uid: string) {}
+class FirestoreAdapterCore implements StorageAdapter {
+  constructor(protected uid: string) {}
 
   // ─── Model CRUD ──────────────────────────────────────────────
 
@@ -497,25 +498,40 @@ export class FirestoreAdapter implements StorageAdapter {
   }
 
   /**
-   * The ids of every decision this person is a member of, read FROM THE SERVER (v0.21.6, A-01 E). Rejects when the
-   * server cannot be reached: `getDocs` would instead answer from the memory cache, which is empty at a cold load,
-   * and every local decision would then look absent from the cloud. Used by the upload offer and the sign-out warning;
-   * each success is recorded for the involuntary sign-out paths (confirmedCloudIds.ts).
+   * The first account load (ACCT26, ACCOUNT-CONTRACT §9.4, I11): the list read FROM THE SERVER. It rejects when the
+   * server cannot be reached; `getDocs` would instead answer from the memory cache, which is empty at a cold load, and
+   * the page would show an empty list as the account's. Each entry also carries `originRef`, for the upload's
+   * "May already be in your account" (§7.1).
    *
    * ⚠️ Same security-load-bearing membership filter as `listModels()`; see the note there.
    */
-  async listModelIdsFromServer(): Promise<string[]> {
+  async listModelsFromServer(): Promise<ModelIndexEntry[]> {
     const q = query(
       collection(requireDb(), `${NAMESPACE}_projects`),
       where(`members.${this.uid}`, 'in', ['owner', 'editor', 'viewer']),
     );
     const snap = await getDocsFromServer(q);
-    const ids: string[] = [];
+    const entries: ModelIndexEntry[] = [];
     snap.forEach((s) => {
-      ids.push(s.id);
+      const d = guarded(s.id, s.data(), false);
+      entries.push({
+        modelId: s.id,
+        title: d.title,
+        status: d.status,
+        createdAt: d.createdAt,
+        order: typeof d.order === 'number' ? d.order : undefined,
+        role: roleOf(d.members, this.uid),
+        owner: typeof d.owner === 'string' ? d.owner : undefined,
+        originRef: typeof d._originRef === 'string' ? d._originRef : undefined,
+      });
     });
-    recordConfirmedCloudIds(ids);
-    return ids;
+    entries.sort((a, b) => {
+      const ao = a.order ?? Number.MAX_SAFE_INTEGER;
+      const bo = b.order ?? Number.MAX_SAFE_INTEGER;
+      if (ao !== bo) return ao - bo;
+      return a.createdAt - b.createdAt;
+    });
+    return entries;
   }
 
   async reorderModels(orderedIds: string[]): Promise<void> {
@@ -1007,3 +1023,103 @@ function mapToPendingInvite(
   };
 }
 
+
+/**
+ * The adapter the app uses (ACCT26). Every write goes through `w`:
+ *  - the WRITE GUARD: it refuses (`spert/wrong-user`) when Firebase's signed-in user is not this adapter's uid, so a
+ *    change of person or a sign-out elsewhere can never send one person's edit under another's session, or under none
+ *    (ACCOUNT-CONTRACT §6.2, §8.3). The edit stays unconfirmed, so it can be held for its own account;
+ *  - TRACKING: the write is registered with an intent that re-applies it to a snapshot of the decision, so a sign-out
+ *    can wait for it (§8.1) and hold it if it never lands (I9).
+ */
+export class FirestoreAdapter extends FirestoreAdapterCore {
+  private w<T>(intent: WriteIntent | null, run: () => Promise<T>): Promise<T> {
+    return trackWrite(intent, () => {
+      const cur = currentUid();
+      if (cur !== undefined && cur !== this.uid) {
+        return Promise.reject(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
+      }
+      return run();
+    });
+  }
+
+  override createModel(modelId: string, metaDoc: ModelDoc, structureDoc: StructureDoc): Promise<void> {
+    return this.w(null, () => super.createModel(modelId, metaDoc, structureDoc));
+  }
+  override createModelFromBundle(modelId: string, bundle: AHPExportBundle): Promise<void> {
+    return this.w(null, () => super.createModelFromBundle(modelId, bundle));
+  }
+  override replaceModelFromBundle(existingModelId: string, bundle: AHPExportBundle): Promise<void> {
+    return this.w(null, () => super.replaceModelFromBundle(existingModelId, bundle));
+  }
+  override updateModel(modelId: string, partialMeta: Partial<ModelDoc>): Promise<void> {
+    return this.w(
+      { modelId, apply: (b) => ({ ...b, meta: { ...b.meta, ...partialMeta } }) },
+      () => super.updateModel(modelId, partialMeta),
+    );
+  }
+  override deleteModel(modelId: string): Promise<void> {
+    return this.w(null, () => super.deleteModel(modelId));
+  }
+  override reorderModels(orderedIds: string[]): Promise<void> {
+    return this.w(null, () => super.reorderModels(orderedIds));
+  }
+  override updateStructure(modelId: string, structureDoc: StructureDoc): Promise<void> {
+    return this.w({ modelId, apply: (b) => ({ ...b, structure: structureDoc }) }, () =>
+      super.updateStructure(modelId, structureDoc),
+    );
+  }
+  override addCollaborator(modelId: string, collaboratorDoc: CollaboratorDoc): Promise<void> {
+    return this.w(null, () => super.addCollaborator(modelId, collaboratorDoc));
+  }
+  override updateCollaborator(modelId: string, userId: string, partial: Partial<CollaboratorDoc>): Promise<void> {
+    return this.w(null, () => super.updateCollaborator(modelId, userId, partial));
+  }
+  override removeCollaborator(modelId: string, userId: string): Promise<void> {
+    return this.w(null, () => super.removeCollaborator(modelId, userId));
+  }
+  override leaveModel(modelId: string): Promise<void> {
+    return this.w(null, () => super.leaveModel(modelId));
+  }
+  override createResponse(modelId: string, responseDoc: ResponseDoc): Promise<void> {
+    return this.w(null, () => super.createResponse(modelId, responseDoc));
+  }
+  override updateResponse(modelId: string, userId: string, partial: Partial<ResponseDoc>): Promise<void> {
+    return this.w(
+      {
+        modelId,
+        apply: (b) => {
+          const cur = b.responses[userId];
+          return cur ? { ...b, responses: { ...b.responses, [userId]: { ...cur, ...partial } } } : b;
+        },
+      },
+      () => super.updateResponse(modelId, userId, partial),
+    );
+  }
+  override saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap): Promise<void> {
+    return this.w(
+      {
+        modelId,
+        apply: (b) => {
+          const cur = b.responses[userId];
+          if (!cur) return b;
+          const next: ResponseDoc =
+            layer === 'criteria'
+              ? { ...cur, criteriaMatrix: { ...cur.criteriaMatrix, ...comparisons } }
+              : {
+                  ...cur,
+                  alternativeMatrices: {
+                    ...cur.alternativeMatrices,
+                    [layer]: { ...(cur.alternativeMatrices?.[layer] ?? {}), ...comparisons },
+                  },
+                };
+          return { ...b, responses: { ...b.responses, [userId]: next } };
+        },
+      },
+      () => super.saveComparisons(modelId, userId, layer, comparisons),
+    );
+  }
+  override saveSynthesis(modelId: string, synthesisId: string, docs: Partial<SynthesisBundle>): Promise<void> {
+    return this.w(null, () => super.saveSynthesis(modelId, synthesisId, docs));
+  }
+}

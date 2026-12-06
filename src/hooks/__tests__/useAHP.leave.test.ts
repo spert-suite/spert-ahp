@@ -15,7 +15,6 @@ import { renderHook, act } from '@testing-library/react';
 import React from 'react';
 import { useAHP } from '../useAHP';
 import { TestProvidersWithAdapter } from '../../__tests__/test-utils';
-import { clearConfirmedCloudIds, getConfirmedCloudIds, recordConfirmedCloudIds } from '../../storage/confirmedCloudIds';
 import { isGuardedLoad, reportGuardedLoad } from '../../lib/cloudLoadNotices';
 import type { ComparisonMap, ModelDoc, StorageAdapter, StructureDoc, SynthesisBundle } from '../../types/ahp';
 
@@ -129,7 +128,6 @@ async function openShared(f: ReturnType<typeof build>) {
 
 beforeEach(() => {
   localStorage.clear();
-  clearConfirmedCloudIds();
 });
 
 describe('membership comes from the subscription', () => {
@@ -164,7 +162,6 @@ describe('leaveModel', () => {
   it('success: the decision is gone locally, with no cloud delete', async () => {
     const f = build();
     await openShared(f);
-    recordConfirmedCloudIds([ID, 'other']);
     reportGuardedLoad(ID, ['model.title'], true);
 
     let p!: Promise<void>;
@@ -181,14 +178,12 @@ describe('leaveModel', () => {
     expect(f.hook.result.current.model).toBeNull();
     expect(f.hook.result.current.membership).toBeNull();
     expect(f.deleteModel).not.toHaveBeenCalled();
-    expect(getConfirmedCloudIds()).toEqual(new Set(['other']));
     expect(isGuardedLoad(ID)).toBe(false);
   });
 
   it('refusal: rejects, and nothing local changes', async () => {
     const f = build();
     await openShared(f);
-    recordConfirmedCloudIds([ID]);
 
     let p!: Promise<void>;
     act(() => {
@@ -203,7 +198,6 @@ describe('leaveModel', () => {
     expect(f.hook.result.current.modelId).toBe(ID);
     expect(f.hook.result.current.model?.title).toBe('Shared decision');
     expect(f.hook.result.current.membership?.owner).toBe(OWNER);
-    expect(getConfirmedCloudIds()).toEqual(new Set([ID]));
   });
 });
 
@@ -291,7 +285,6 @@ describe('leaveModel(id): a Leave from a dashboard tile (v0.21.8)', () => {
   it('a decision that is NOT the open one: that id is written and its caches cleared; the open decision is untouched', async () => {
     const f = build();
     await openShared(f);
-    recordConfirmedCloudIds([ID, 'other']);
     reportGuardedLoad('other', ['model.title'], true);
 
     let p!: Promise<void>;
@@ -307,7 +300,6 @@ describe('leaveModel(id): a Leave from a dashboard tile (v0.21.8)', () => {
     expect(f.hook.result.current.modelId).toBe(ID);
     expect(f.hook.result.current.model?.title).toBe('Shared decision');
     expect(f.hook.result.current.membership?.owner).toBe(OWNER);
-    expect(getConfirmedCloudIds()).toEqual(new Set([ID]));
     expect(isGuardedLoad('other')).toBe(false);
     expect(f.deleteModel).not.toHaveBeenCalled();
   });
@@ -330,7 +322,6 @@ describe('leaveModel(id): a Leave from a dashboard tile (v0.21.8)', () => {
   it('a refused Leave of a non-open decision rejects and changes nothing', async () => {
     const f = build();
     await openShared(f);
-    recordConfirmedCloudIds([ID, 'other']);
     let p!: Promise<void>;
     act(() => {
       p = f.hook.result.current.leaveModel('other');
@@ -341,13 +332,11 @@ describe('leaveModel(id): a Leave from a dashboard tile (v0.21.8)', () => {
       await expect(p).rejects.toBe(refusal);
     });
     expect(f.hook.result.current.modelId).toBe(ID);
-    expect(getConfirmedCloudIds()).toEqual(new Set([ID, 'other']));
   });
 
   it('the OPEN decision by its id: exactly as before (echo muted in flight, then RESET and caches cleared)', async () => {
     const f = build();
     await openShared(f);
-    recordConfirmedCloudIds([ID, 'other']);
     reportGuardedLoad(ID, ['model.title'], true);
     let p!: Promise<void>;
     act(() => {
@@ -362,7 +351,6 @@ describe('leaveModel(id): a Leave from a dashboard tile (v0.21.8)', () => {
     });
     expect(f.hook.result.current.modelId).toBeNull();
     expect(f.hook.result.current.membership).toBeNull();
-    expect(getConfirmedCloudIds()).toEqual(new Set(['other']));
     expect(isGuardedLoad(ID)).toBe(false);
     expect(f.deleteModel).not.toHaveBeenCalled();
   });

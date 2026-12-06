@@ -1,0 +1,26 @@
+{
+  "name": "F4-cloud-first-load-pending",
+  "description": "Cloud mode, Terms accepted, the pre-popup flag set: the page died mid sign-in.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/exportAttribution": "{\"name\":\"Ana Ruiz\",\"identifier\":\"S1234\"}",
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567120980-pfqyw6\",\"title\":\"Laptop\",\"status\":\"setup\",\"createdAt\":1796567120980,\"order\":0,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567120980-pfqyw6/collaboratorList": "[\"user-1796567120980-rwazyo\"]",
+    "ahp/models/model-1796567120980-pfqyw6/collaborators/user-1796567120980-rwazyo": "{\"userId\":\"user-1796567120980-rwazyo\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567120980-pfqyw6/meta": "{\"title\":\"Laptop\",\"goal\":\"Goal of Laptop\",\"createdBy\":\"user-1796567120980-rwazyo\",\"createdAt\":1796567120980,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567120980-rwazyo\",\"configuredAt\":1796567120980},\"publishedSynthesisId\":null,\"_originRef\":\"736a4a7d-278e-41f5-9faa-96445a1b3090\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567120980,\"actor\":\"user-1796567120980-rwazyo\"}]}",
+    "ahp/models/model-1796567120980-pfqyw6/responseList": "[\"user-1796567120980-rwazyo\"]",
+    "ahp/models/model-1796567120980-pfqyw6/responses/user-1796567120980-rwazyo": "{\"userId\":\"user-1796567120980-rwazyo\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567120981,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567120980-pfqyw6/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567120980-rwazyo",
+    "ahp/storageMode": "cloud",
+    "ahp/suppressLocalStorageWarning": "true",
+    "ahp/tos-accepted-version": "10-26-2026",
+    "ahp/tos-write-pending": "true",
+    "ahp/workspaceId": "736a4a7d-278e-41f5-9faa-96445a1b3090",
+    "spert_firstRun_seen": "true",
+    "spert-theme": "dark"
+  },
+  "session": {},
+  "account": {}
+}

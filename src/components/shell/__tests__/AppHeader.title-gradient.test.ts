@@ -12,7 +12,7 @@ import { render, screen, within } from '@testing-library/react';
 import AppHeader from '../AppHeader';
 
 // The header's two controls need the auth and storage providers, and neither is under test here.
-vi.mock('../AuthChip', () => ({ default: () => null }));
+vi.mock('../AccountChip', () => ({ default: () => null }));
 vi.mock('../ThemeToggle', () => ({ HeaderThemeToggle: () => null }));
 
 /**
@@ -269,7 +269,7 @@ describe("the header's SPERT® AHP: a gradient in AHP's amber, readable in both 
   });
 
   it("renders 'SPERT® AHP' with its space, as the brand link's whole name, and the header has no heading", () => {
-    render(createElement(AppHeader, { onOpenSettings: () => {}, onNavigateHome: () => {} }));
+    render(createElement(AppHeader, { onNavigateHome: () => {} }));
     const header = screen.getByRole('banner');
     expect(header.querySelector('[data-sf="title"]')?.textContent).toBe('SPERT® AHP');
     expect(within(header).getByRole('link', { name: 'SPERT® AHP' })).toBeDefined();

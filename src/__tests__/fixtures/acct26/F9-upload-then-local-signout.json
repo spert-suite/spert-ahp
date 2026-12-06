@@ -1,0 +1,82 @@
+{
+  "name": "F9-upload-then-local-signout",
+  "description": "Local mode at sign-out: nothing deleted, so the uploaded copy remains.",
+  "capturedAt": "8620192 (v0.22.0)",
+  "local": {
+    "ahp/modelIndex": "[{\"modelId\":\"model-1796567121012-hd6g5l\",\"title\":\"Laptop\",\"status\":\"setup\",\"createdAt\":1796567121012,\"order\":0,\"role\":\"owner\"}]",
+    "ahp/models/model-1796567121012-hd6g5l/collaboratorList": "[\"user-1796567121012-41x03f\"]",
+    "ahp/models/model-1796567121012-hd6g5l/collaborators/user-1796567121012-41x03f": "{\"userId\":\"user-1796567121012-41x03f\",\"role\":\"owner\",\"isVoting\":true}",
+    "ahp/models/model-1796567121012-hd6g5l/meta": "{\"title\":\"Laptop\",\"goal\":\"Goal of Laptop\",\"createdBy\":\"user-1796567121012-41x03f\",\"createdAt\":1796567121012,\"status\":\"setup\",\"completionTier\":4,\"synthesisStatus\":null,\"disagreementConfig\":{\"preset\":\"standard\",\"thresholds\":{\"agreement\":0.15,\"mild\":0.35},\"configuredBy\":\"user-1796567121012-41x03f\",\"configuredAt\":1796567121012},\"publishedSynthesisId\":null,\"_originRef\":\"818eb142-227b-4e72-90ea-e12927b944af\",\"_changeLog\":[{\"action\":\"created\",\"timestamp\":1796567121012,\"actor\":\"user-1796567121012-41x03f\"}]}",
+    "ahp/models/model-1796567121012-hd6g5l/responseList": "[\"user-1796567121012-41x03f\"]",
+    "ahp/models/model-1796567121012-hd6g5l/responses/user-1796567121012-41x03f": "{\"userId\":\"user-1796567121012-41x03f\",\"status\":\"in_progress\",\"criteriaMatrix\":{},\"alternativeMatrices\":{},\"cr\":{},\"lastModifiedAt\":1796567121012,\"structureVersionAtSubmission\":0}",
+    "ahp/models/model-1796567121012-hd6g5l/structure": "{\"criteria\":[],\"alternatives\":[],\"structureVersion\":0}",
+    "ahp/schemaVersion": "1",
+    "ahp/sessionUserId": "user-1796567121012-41x03f",
+    "ahp/storageMode": "local",
+    "ahp/workspaceId": "818eb142-227b-4e72-90ea-e12927b944af"
+  },
+  "session": {},
+  "account": {
+    "spertahp_projects/model-1796567121012-hd6g5l": {
+      "owner": "uid-u",
+      "members": {
+        "uid-u": "owner"
+      },
+      "title": "Laptop",
+      "goal": "Goal of Laptop",
+      "createdBy": "uid-u",
+      "createdAt": 1796567121012,
+      "updatedAt": "2026-12-06T14:25:21.012Z",
+      "status": "setup",
+      "completionTier": 4,
+      "synthesisStatus": null,
+      "disagreementConfig": {
+        "preset": "standard",
+        "thresholds": {
+          "agreement": 0.15,
+          "mild": 0.35
+        },
+        "configuredBy": "user-1796567121012-41x03f",
+        "configuredAt": 1796567121012
+      },
+      "publishedSynthesisId": null,
+      "criteria": [],
+      "alternatives": [],
+      "structureVersion": 0,
+      "collaborators": [
+        {
+          "userId": "uid-u",
+          "role": "owner",
+          "isVoting": true
+        }
+      ],
+      "responses": {
+        "uid-u": {
+          "userId": "uid-u",
+          "status": "in_progress",
+          "criteriaMatrix": {},
+          "alternativeMatrices": {},
+          "cr": {},
+          "lastModifiedAt": 1796567121012,
+          "structureVersionAtSubmission": 0
+        }
+      },
+      "synthesis": null,
+      "order": 0,
+      "_originRef": "818eb142-227b-4e72-90ea-e12927b944af",
+      "_changeLog": [
+        {
+          "action": "created",
+          "timestamp": 1796567121012,
+          "actor": "uid-u"
+        },
+        {
+          "action": "uploaded",
+          "timestamp": 1796567121012,
+          "actor": "uid-u"
+        }
+      ],
+      "schemaVersion": 1
+    }
+  }
+}
