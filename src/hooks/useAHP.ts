@@ -90,6 +90,21 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
   }
 }
 
+/**
+ * ACCT26: a write FirestoreAdapter's guard refused because the session changed or ended (`spert/wrong-user`). The edit
+ * is not lost: it stays unconfirmed and the sign-out holds it for its own account (§6.2, §8.3). So it is not an error
+ * here. true when refused that way; any other failure is thrown as before.
+ */
+async function refusedAsHeld(write: Promise<void>): Promise<boolean> {
+  try {
+    await write;
+    return false;
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === 'spert/wrong-user') return true;
+    throw err;
+  }
+}
+
 export function useAHP(userId: string): UseAHPReturn {
   const { adapter: storage } = useStorage();
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -201,13 +216,13 @@ export function useAHP(userId: string): UseAHPReturn {
 
   const updateModel = useCallback(async (partialMeta: Partial<ModelDoc>): Promise<void> => {
     if (!state.modelId) return;
-    await storage.updateModel(state.modelId, partialMeta);
+    if (await refusedAsHeld(storage.updateModel(state.modelId, partialMeta))) return;
     dispatch({ type: 'UPDATE_MODEL', payload: partialMeta });
   }, [state.modelId, storage]);
 
   const updateStructure = useCallback(async (newStructure: StructureDoc): Promise<void> => {
     if (!state.modelId) return;
-    await storage.updateStructure(state.modelId, newStructure);
+    if (await refusedAsHeld(storage.updateStructure(state.modelId, newStructure))) return;
     dispatch({ type: 'SET_STRUCTURE', payload: newStructure });
 
     if (state.model?.synthesisStatus === 'current') {

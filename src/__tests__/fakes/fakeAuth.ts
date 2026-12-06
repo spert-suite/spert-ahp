@@ -96,4 +96,5 @@ export const firebaseLibModule = {
   db: { __fake: true },
   functions: null,
   isFirebaseAvailable: true,
+  INVITE_CLAIM_SETTLED_EVENT: 'spert:invite-claim-settled',
 };
