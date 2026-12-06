@@ -13,6 +13,11 @@ import ImportPreviewSection from './ImportPreviewSection';
 import LocalUploadOffer from './LocalUploadOffer';
 import HeadingRow from '../shell/HeadingRow';
 import { TrashIcon } from '../icons/TrashIcon';
+import { LeaveIcon } from '../icons/LeaveIcon';
+import TileLeaveDialog from './TileLeaveDialog';
+import { useTileLeave } from './useTileLeave';
+import { TILE_CORNER_COLOURS, TILE_CORNER_SLOT, tileCorner } from './tileCorner';
+import { PANEL_RED } from '../settings/leaveDecisionClasses';
 import { DragHandleIcon } from '../icons/DragHandleIcon';
 import { ToolbarIcon } from '../icons/ToolbarIcon';
 import { TOOLBAR_ICON_PATHS } from '../icons/toolbarIconPaths';
@@ -24,13 +29,15 @@ interface DashboardPanelProps {
   onDecisionOpened: () => void;
   /** v0.21.7: "You left “‹name›”." after a Leave, until the next navigation. */
   leftNotice?: string | null;
+  /** v0.21.8: told the decision's name after a Leave from its tile, for that notice (App's, as ManagePanel's onLeft). */
+  onLeft?: (name: string) => void;
 }
 
 function yyyymmdd(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export default function DashboardPanel({ ahpState, userId, onDecisionOpened, leftNotice }: DashboardPanelProps) {
+export default function DashboardPanel({ ahpState, userId, onDecisionOpened, leftNotice, onLeft }: DashboardPanelProps) {
   const { user } = useAuth();
   const { mode, cloudDataLoaded, setCloudDataLoaded } = useStorage();
   const [savedModels, setSavedModels] = useState<ModelIndexEntry[]>([]);
@@ -99,6 +106,12 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
     await ahpState.storage.deleteModel(modelId);
     setSavedModels(await ahpState.storage.listModels());
   };
+
+  const tileLeave = useTileLeave({
+    leaveModel: (modelId) => ahpState.leaveModel(modelId),
+    onLeft,
+    reload: async () => setSavedModels(await ahpState.storage.listModels()),
+  });
 
   const handleExportAll = async () => {
     if (savedModels.length === 0) return;
@@ -211,6 +224,12 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
         </p>
       )}
 
+      {tileLeave.error && (
+        <div role="alert" className={`sf-below ${PANEL_RED}`}>
+          {tileLeave.error}
+        </div>
+      )}
+
       {mode === 'cloud' && !cloudDataLoaded && (
         <p
           role="status"
@@ -254,6 +273,7 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
             const isDragOver = drag.isDragOver(m.modelId);
             const displayTitle = m.title.trim() || 'Untitled decision';
             const titleIsPlaceholder = !m.title.trim();
+            const corner = tileCorner(mode, user?.uid, m);
             return (
               <div
                 key={m.modelId}
@@ -301,8 +321,9 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
                     </div>
                   </div>
                 </div>
-                {/* v0.21.2: in cloud storage only the owner may delete (firestore.rules); local tiles are always 'owner'. */}
-                {(mode !== 'cloud' || m.role === 'owner') && (
+                {/* v0.21.8: ONE corner icon, decided by the owner FIELD (tileCorner.ts): Delete in local storage and for the
+                    owner, Leave in Delete's slot for any other cloud member. */}
+                {corner === 'delete' && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -311,9 +332,26 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
                     onPointerDown={(e) => e.stopPropagation()}
                     title="Delete decision"
                     aria-label={`Delete decision: ${displayTitle}`}
-                    className="absolute top-3 right-3 rounded p-1 text-gray-300 hover:bg-red-50 hover:text-red-500 dark:text-gray-600 dark:hover:bg-red-950 dark:hover:text-red-400"
+                    className={`${TILE_CORNER_SLOT} ${TILE_CORNER_COLOURS}`}
                   >
                     <TrashIcon />
+                  </button>
+                )}
+                {corner === 'leave' && (
+                  <button
+                    ref={tileLeave.buttonRef(m.modelId)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      tileLeave.begin(m.modelId, m.title);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    // The tile's own Enter/Space handler would open the decision and cancel this button's activation.
+                    onKeyDown={(e) => e.stopPropagation()}
+                    title="Leave decision"
+                    aria-label={`Leave decision: ${displayTitle}`}
+                    className={`${TILE_CORNER_SLOT} ${TILE_CORNER_COLOURS}`}
+                  >
+                    <LeaveIcon />
                   </button>
                 )}
               </div>
@@ -339,6 +377,15 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
             </button>
           </div>
         </div>
+      )}
+
+      {tileLeave.target && (
+        <TileLeaveDialog
+          name={tileLeave.target.name}
+          busy={tileLeave.busy}
+          onConfirm={() => { void tileLeave.confirm(); }}
+          onCancel={tileLeave.cancel}
+        />
       )}
     </>
   );

@@ -481,6 +481,9 @@ export class FirestoreAdapter implements StorageAdapter {
         createdAt: d.createdAt,
         order: typeof d.order === 'number' ? d.order : undefined,
         role,
+        // v0.21.8: the tile's Delete or Leave is decided by this field, not by the role. The read guard does not check
+        // it, so only a string is kept.
+        owner: typeof d.owner === 'string' ? d.owner : undefined,
       });
     });
     // Sort: rows with `order` first (ascending), then rows without by createdAt asc

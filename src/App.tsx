@@ -105,6 +105,7 @@ export default function App() {
             userId={userId}
             onDecisionOpened={() => setActivePage('Decision')}
             leftNotice={leftNotice}
+            onLeft={(name) => setLeftNotice(leftNoticeText(name))}
           />
         );
       case 'Decision':

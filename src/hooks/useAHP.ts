@@ -298,30 +298,33 @@ export function useAHP(userId: string): UseAHPReturn {
     dispatch({ type: 'RESET' });
   }, [state.modelId, storage]);
 
-  // Leave the open decision (v0.21.7, A-01 C; Scheduler's handleLeave is the reference).
+  // Leave a decision (v0.21.7, A-01 C; Scheduler's handleLeave is the reference): the open one by default, or, since
+  // v0.21.8, any decision by id, from its dashboard tile. Only the open decision has a subscription to mute and state
+  // to RESET; a tile Leave of another decision writes and clears that id's caches, and leaves the open one alone.
   //
   // Nothing is cancelled before the write, because nothing for this decision can be pending here: Leave is offered
-  // only on the Manage tab, and App renders one page at a time, so ComparisonPanel is unmounted there, and useMatrix
-  // cancels its 1500 ms save timer on unmount. The buffered text fields commit on blur, synchronously, and are not
+  // only on the Manage tab and the Decisions page, and App renders one page at a time, so ComparisonPanel is unmounted
+  // on both, and useMatrix cancels its 1500 ms save timer on unmount. The buffered text fields commit on blur, synchronously, and are not
   // mounted on Manage either. Pinned by src/__tests__/leave-nothing-pending.test.tsx; if Leave ever moves to a page
   // that keeps a matrix mounted, cancel its timer here first (a save after the Leave is refused).
   //
   // After the write: the decision leaves this tab's caches WITHOUT the cloud delete (which the rules refuse a
   // non-owner), and RESET closes it, so App falls back to Decisions, whose mount reloads the list. On a refusal the
   // error propagates and nothing local changes.
-  const leaveModel = useCallback(async (): Promise<void> => {
-    const id = state.modelId;
+  const leaveModel = useCallback(async (modelId?: string): Promise<void> => {
+    const id = modelId ?? state.modelId;
     if (!id) return;
-    leavingIdRef.current = id;
+    const isOpen = id === state.modelId;
+    if (isOpen) leavingIdRef.current = id;
     try {
       await storage.leaveModel(id);
     } catch (err) {
-      leavingIdRef.current = null;
+      if (isOpen) leavingIdRef.current = null;
       throw err;
     }
     forgetConfirmedCloudId(id);
     dismissGuardedLoad(id);
-    dispatch({ type: 'RESET' });
+    if (isOpen) dispatch({ type: 'RESET' });
   }, [state.modelId, storage]);
 
   // Real-time subscription. In local mode this is a no-op. In cloud mode the

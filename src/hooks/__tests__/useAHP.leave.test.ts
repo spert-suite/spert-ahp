@@ -286,3 +286,98 @@ describe('THE ORDER: access-revoked relative to the write’s ack', () => {
     expect(f.hook.result.current.modelId).toBeNull();
   });
 });
+
+describe('leaveModel(id): a Leave from a dashboard tile (v0.21.8)', () => {
+  it('a decision that is NOT the open one: that id is written and its caches cleared; the open decision is untouched', async () => {
+    const f = build();
+    await openShared(f);
+    recordConfirmedCloudIds([ID, 'other']);
+    reportGuardedLoad('other', ['model.title'], true);
+
+    let p!: Promise<void>;
+    act(() => {
+      p = f.hook.result.current.leaveModel('other');
+    });
+    expect(f.leaveModel).toHaveBeenCalledWith('other');
+    await act(async () => {
+      f.ack();
+      await p;
+    });
+
+    expect(f.hook.result.current.modelId).toBe(ID);
+    expect(f.hook.result.current.model?.title).toBe('Shared decision');
+    expect(f.hook.result.current.membership?.owner).toBe(OWNER);
+    expect(getConfirmedCloudIds()).toEqual(new Set([ID]));
+    expect(isGuardedLoad('other')).toBe(false);
+    expect(f.deleteModel).not.toHaveBeenCalled();
+  });
+
+  it('a decision that is NOT the open one: the open decision’s own revocation is still honoured during and after', async () => {
+    const f = build();
+    await openShared(f);
+    let p!: Promise<void>;
+    act(() => {
+      p = f.hook.result.current.leaveModel('other');
+    });
+    act(() => revoke(ID));
+    expect(f.hook.result.current.modelId, 'not muted by another id’s Leave').toBeNull();
+    await act(async () => {
+      f.ack();
+      await p;
+    });
+  });
+
+  it('a refused Leave of a non-open decision rejects and changes nothing', async () => {
+    const f = build();
+    await openShared(f);
+    recordConfirmedCloudIds([ID, 'other']);
+    let p!: Promise<void>;
+    act(() => {
+      p = f.hook.result.current.leaveModel('other');
+    });
+    const refusal = Object.assign(new Error('x'), { code: 'permission-denied' });
+    await act(async () => {
+      f.refuse(refusal);
+      await expect(p).rejects.toBe(refusal);
+    });
+    expect(f.hook.result.current.modelId).toBe(ID);
+    expect(getConfirmedCloudIds()).toEqual(new Set([ID, 'other']));
+  });
+
+  it('the OPEN decision by its id: exactly as before (echo muted in flight, then RESET and caches cleared)', async () => {
+    const f = build();
+    await openShared(f);
+    recordConfirmedCloudIds([ID, 'other']);
+    reportGuardedLoad(ID, ['model.title'], true);
+    let p!: Promise<void>;
+    act(() => {
+      p = f.hook.result.current.leaveModel(ID);
+    });
+    expect(f.leaveModel).toHaveBeenCalledWith(ID);
+    act(() => revoke());
+    expect(f.hook.result.current.modelId, 'the event is the Leave’s own echo').toBe(ID);
+    await act(async () => {
+      f.ack();
+      await p;
+    });
+    expect(f.hook.result.current.modelId).toBeNull();
+    expect(f.hook.result.current.membership).toBeNull();
+    expect(getConfirmedCloudIds()).toEqual(new Set(['other']));
+    expect(isGuardedLoad(ID)).toBe(false);
+    expect(f.deleteModel).not.toHaveBeenCalled();
+  });
+
+  it('with nothing open, a tile Leave still writes its id', async () => {
+    const f = build();
+    let p!: Promise<void>;
+    act(() => {
+      p = f.hook.result.current.leaveModel('other');
+    });
+    expect(f.leaveModel).toHaveBeenCalledWith('other');
+    await act(async () => {
+      f.ack();
+      await p;
+    });
+    expect(f.hook.result.current.modelId).toBeNull();
+  });
+});

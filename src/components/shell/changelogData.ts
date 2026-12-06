@@ -13,6 +13,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.21.8',
+    date: '2026-12-05',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'Leave is now on the decision’s tile, where Delete is for its owner. On the Decisions page, a decision someone shared with you now shows a Leave icon in the tile’s corner, where its owner sees Delete. It asks you to confirm, with the same words as Leave under Manage → Sharing, and then says “You left” the decision.',
+          'If a Leave from the tile is refused, you are told, and nothing changes. The message names the decision and the reason, under the page heading.',
+        ],
+      },
+      {
+        title: 'Notes',
+        items: [
+          'Owners, and everyone in local storage, keep Delete. The tile shows one of the two, never both, and the name is never covered. Leave under Manage → Sharing is unchanged.',
+          'Internal: the tile’s icon now follows the decision’s owner field, not the role. Delete’s corner icon now also turns red on keyboard focus, as Leave does. Tests: 85 files and 774 tests before, 87 and 801 after. No dependency, Firestore or legal-document change. Exports carry the app version, now 0.21.8.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.21.7',
     date: '2026-12-05',
     sections: [
