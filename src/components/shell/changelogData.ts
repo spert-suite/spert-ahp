@@ -13,6 +13,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.22.0',
+    date: '2026-12-05',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          'The app now counts page visits with Vercel Web Analytics, as Privacy Policy 1.5 §2.8 describes. Page addresses are sent without their query string or any identifier, so the invite token in an invitation link is never sent with them. No cookies are set, and the counts are not linked to your account or your decisions.',
+        ],
+      },
+      {
+        title: 'Notes',
+        items: [
+          'The app has one address, /. Any other path is sent as /[id], and the query string and the part after # are always dropped. Tests check every address shape, and that the app loads the analytics in exactly one place.',
+          'Internal: @vercel/analytics 2.0.1 is a new dependency, pinned exactly; nothing else in the lockfile moved. Tests: 87 files and 801 tests before, 88 and 813 after. No Firestore or legal-document change; the copy of the Privacy Policy in legal/ stays at 1.4 for now. Exports carry the app version, now 0.22.0.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.21.8',
     date: '2026-12-05',
     sections: [
