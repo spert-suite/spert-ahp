@@ -34,7 +34,8 @@ import {
   uploadDialog,
 } from './harness';
 import { currentFakeDb, fake } from '../fakes/fakeFirestore';
-import { fromSharedItem, signedOutElsewhereNotice } from '../../lib/spert-account';
+import { fromSharedItem, signedOutAnnouncement, signedOutElsewhereNotice } from '../../lib/spert-account';
+import { FLUSH_TIMEOUT_MS } from '../../contexts/AuthContext';
 import { AHP_WORDS } from '../../account/words';
 
 beforeEach(freshPage);
@@ -126,6 +127,12 @@ describe('T14c: a session that ends elsewhere during a sign-out by choice (-01)'
     await flush();
     expectElsewhereRanFor(instanceBefore);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    // The sign-out by choice gave up when the session ended: past the flush's bound it never completes as this page's.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, FLUSH_TIMEOUT_MS + 200));
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.body.textContent).not.toContain(signedOutAnnouncement(AHP_WORDS));
   }, 15000);
 
   it('-03: "Stay signed in", then a sign-out elsewhere later: held, and the notice says so', async () => {

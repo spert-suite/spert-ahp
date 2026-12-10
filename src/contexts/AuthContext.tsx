@@ -488,7 +488,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const r = await untilSessionEnds(settlePendingWrites(FLUSH_TIMEOUT_MS), ended);
     const ms = Math.round(nowMs() - t);
     console.info(`[spert-account] flush settled in ${ms} ms (${r === SESSION_ENDED ? 'session ended' : r})`);
-    if (r === SESSION_ENDED || sessionGeneration() !== gen) return 'done'; // §8.3 or §6.2 ran meanwhile
+    if (r === SESSION_ENDED) return 'done'; // §8.3 or §6.2 ran meanwhile, and said so
     if (r !== 'ok') {
       setSigningOut(false);
       const plan = holdPlan();
