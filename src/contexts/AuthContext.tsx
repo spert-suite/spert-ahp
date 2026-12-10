@@ -16,6 +16,7 @@ import {
   recordLocalAcceptance,
   setPendingAcceptanceWrite,
   pendingAcceptanceWriteFor,
+  readPendingAcceptanceWrite,
   clearPendingAcceptanceWrite,
   clearLocalAcceptance,
   clearLocalConsent,
@@ -299,6 +300,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return 'local';
       }
       if (pendingAcceptanceWriteFor(u.uid)) return 'pending';
+      // K6: a pending write for an older Terms version is not this person's acceptance of the current one; it goes.
+      if (readPendingAcceptanceWrite()?.uid === u.uid) clearPendingAcceptanceWrite();
       if (hasAcceptedCurrentTos()) return 'local';
       const current = await checkReturningUserConsent(u);
       if (sessionGeneration() !== gen) return 'ended';

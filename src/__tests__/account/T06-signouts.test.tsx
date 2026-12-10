@@ -17,7 +17,8 @@ vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).fi
 vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
 
 import { emitAuth, chip, flush, freshPage, makeUser, mountApp, openTile, restore, seedAccountDecision, seedAcceptance, seedAdopted, signInInteractive, signOutViaDialog, decisionOrSettingsWrites } from './harness';
-import { fake, seedDoc } from '../fakes/fakeFirestore';
+import { fake, readDoc, seedDoc } from '../fakes/fakeFirestore';
+import { TOS_VERSION } from '../../lib/consent';
 import { signedOutAnnouncement, signedOutElsewhereNotice, termsSignOutNotice } from '../../lib/spert-account';
 import { AHP_WORDS } from '../../account/words';
 import { INVITE_SESSION_KEY } from '../../lib/captureInviteTokenFromUrl';
@@ -155,5 +156,33 @@ describe('T6 (v0.23.2): the Firestore instance ends before the hint and acceptan
     expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBe('tok-1'); // control: present before
     await signOutViaDialog();
     expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBeNull();
+  });
+});
+
+describe('T6 (v0.23.2): a pending acceptance write is for one Terms version (K6)', () => {
+  it('a pending write recorded for an older version is no pass: the check reads, signs out, and never writes it as current', async () => {
+    seedAdopted('cloud');
+    seedAccountDecision('acct-1', 'Plan', 'ana');
+    seedDoc('users/ana', { tosVersion: 'an-older-version', appId: 'spert-ahp' });
+    localStorage.setItem('ahp/acct/hint', '1');
+    localStorage.setItem('ahp/tos-write-pending', JSON.stringify({ uid: 'ana', version: 'an-older-version' }));
+    mountApp();
+    await restore(makeUser('ana'));
+    await flush();
+    expect(screen.getByText(TERMS)).toBeTruthy();
+    expect(readDoc('users/ana')?.['tosVersion']).toBe('an-older-version');
+    expect(localStorage.getItem('ahp/tos-write-pending')).toBeNull();
+  });
+
+  it('a bare uid left by v0.23.0/1 is the version those releases wrote, so today it still passes and is retried', async () => {
+    seedAdopted('cloud');
+    seedAccountDecision('acct-1', 'Plan', 'ana');
+    localStorage.setItem('ahp/acct/hint', '1');
+    localStorage.setItem('ahp/tos-write-pending', 'ana');
+    mountApp();
+    await restore(makeUser('ana'));
+    await flush();
+    expect(chip().getAttribute('aria-label')).toMatch(/^Signed in as /);
+    expect(readDoc('users/ana')?.['tosVersion']).toBe(TOS_VERSION);
   });
 });
