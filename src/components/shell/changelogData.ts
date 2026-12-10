@@ -33,7 +33,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         title: 'Notes',
         items: [
           'If an AHP tab has been open since before this release, reload it.',
-          'Internal: AHP brings its account code to the corrected account contract (version 5) and the suite\'s frame stylesheet version 5. Tests: 97 files and 821 tests before, 99 and 877 after. No dependency, Firestore rule or legal-document change. Exports carry the app version, now 0.23.2.',
+          'Internal: AHP brings its account code to the corrected account contract (version 5) and the suite\'s frame stylesheet version 5. Tests: 97 files and 821 tests before, 99 and 879 after. No dependency, Firestore rule or legal-document change. Exports carry the app version, now 0.23.2.',
         ],
       },
     ],
