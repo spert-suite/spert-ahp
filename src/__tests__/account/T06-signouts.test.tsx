@@ -214,3 +214,17 @@ describe('T6 (v0.23.2): the §8.3 notice names what could not be kept (D20, K8)'
     expect(screen.getByText(ELSEWHERE, { exact: false }).textContent).toContain("Some changes in this tab weren't saved.");
   });
 });
+
+describe('T6 (v0.23.2): C1 at a change of person: the generation is taken after the first person\u2019s session ends (-02)', () => {
+  it('the second person, whose Terms check must read, still settles', async () => {
+    await signedIn('ana');
+    seedAcceptance('ben');
+    localStorage.setItem('ahp/tos-accepted-version', 'an-older-version'); // nothing local passes for Ben: he is read
+    localStorage.removeItem('ahp/tos-write-pending');
+    fake.events = [];
+    await act(async () => emitAuth(makeUser('ben')));
+    await flush();
+    expect(fake.events.some((e) => e.startsWith('get users/ben'))).toBe(true);
+    expect(chip().getAttribute('aria-label')).toMatch(/^Signed in as /);
+  });
+});

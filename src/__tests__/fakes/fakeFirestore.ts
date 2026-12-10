@@ -301,7 +301,8 @@ export const firestoreModule = {
     fake.events.push(`end#${db.n}`);
     const waiting = inFlight.get(db) ?? [];
     inFlight.delete(db);
-    waiting.forEach((reject) => reject(aborted()));
+    // The SDK rejects them a few ms after terminate() is called (design review -12: 5 ms), not within it.
+    setTimeout(() => waiting.forEach((reject) => reject(aborted())), 0);
   },
 
   async getDoc(ref: DocRef) {

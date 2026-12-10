@@ -61,6 +61,17 @@ describe('K8: what a sign-out holds, and when it asks (v0.23.2)', () => {
     expect(plan.lost).toBe(false);
   });
 
+  it('-08a: a change the page received between two unsent edits (a collaborator’s) is in the hold', async () => {
+    seedAccountDecision('m1', 'Old', UID);
+    const cloud = new FirestoreAdapter(UID);
+    fake.writes = 'hang';
+    open = { modelId: 'm1', bundle: openBundle('Old') };
+    void cloud.updateModel('m1', { goal: 'First unsent' });
+    open = { modelId: 'm1', bundle: openBundle('Renamed by Ben') }; // the subscription brought a remote change
+    void cloud.updateModel('m1', { status: 'active' } as never);
+    expect(holdPlan().holds.map((h) => [h.bundle.meta.title, h.bundle.meta.goal])).toEqual([['Renamed by Ben', 'First unsent']]);
+  });
+
   it('K8: an unsent edit to a decision that is no longer open is held whole', async () => {
     seedAccountDecision('m1', 'First', UID);
     const cloud = new FirestoreAdapter(UID);

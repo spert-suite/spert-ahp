@@ -89,7 +89,9 @@ describe('after a replacement, every caller reaches the new instance; the old re
     seedAccountDecision('m1', 'Decision one', 'uid-a');
     const adapter = new FirestoreAdapter('uid-a');
     await replaceFirestoreInstance();
+    fake.events = [];
     expect((await adapter.listModelsFromServer()).map((e) => e.modelId)).toEqual(['m1']);
+    expect(fake.events).toEqual([`list spertahp_projects#${currentFakeDb().n}`]); // read through the CURRENT instance
     await adapter.updateModel('m1', { title: 'Renamed' });
     expect(readDoc('spertahp_projects/m1')?.['title']).toBe('Renamed');
   });
