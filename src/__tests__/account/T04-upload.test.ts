@@ -20,6 +20,7 @@ import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { computeCandidates, dropOrphanKeptRecords, finishMoves, moveOne, resolveRecords, type Candidate } from '../../account/upload';
 import { fingerprint, getRecord, putRecord, readMovedLine } from '../../account/records';
 import { endSession } from '../../account/sessionEnd';
+import { getSessionUserId } from '../../hooks/useSession';
 import { hasUnconfirmedWrites } from '../../account/pendingWrites';
 import { seedAccountDecision, seedBrowserDecision } from './harness';
 
@@ -212,6 +213,19 @@ describe('T4: the move', () => {
     expect(ownedDocs()).toHaveLength(1);
     expect(await browserIds()).toEqual([]);
   }, 3000);
+
+  it('-16: a resumed move builds the same account decision as an interactive move (no falsifier: stated)', async () => {
+    const a = await seedBrowserDecision('Same', LOCAL);
+    const b = await seedBrowserDecision('Same', LOCAL);
+    const cloud = new FirestoreAdapter(UID);
+    const out = await moveOne(UID, cloud, cand(a, 'Same'), LOCAL);
+    if (out.status !== 'moved') throw new Error('the interactive move did not move');
+    putRecord(UID, b, { accountId: 'model-b-resumed', at: 1, fp: fingerprint(b), state: 'pending' });
+    await resolveRecords(UID, cloud, getSessionUserId());
+    const pick = (d: Record<string, unknown> | undefined) => [d?.['collaborators'], d?.['responses'], d?.['createdBy']];
+    const interactive = readDoc(`spertahp_projects/${out.accountId}`);
+    expect(pick(readDoc('spertahp_projects/model-b-resumed'))).toEqual(pick(interactive));
+  });
 
   it('K4: another account’s `pending` item is not a candidate for this account', async () => {
     const id = await seedBrowserDecision('Laptop', LOCAL);
