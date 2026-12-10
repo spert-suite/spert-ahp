@@ -22,6 +22,7 @@ vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables
 
 import { emitAuth, flush, freshPage, makeUser, mountApp, restore, seedAcceptance, signOutViaDialog, tileTitles } from './harness';
 import { seedDoc } from '../fakes/fakeFirestore';
+import { runBootPhase } from '../../account/keys';
 
 interface Fixture {
   name: string;
@@ -72,26 +73,28 @@ describe('T12: adoption of every stored state v0.22.0 can leave', () => {
 
       expect(localStorage.getItem('ahp/acct/boot')).toBe('1');
       expect(localStorage.getItem('ahp/acct/oldMode')).toBe(OLD_MODE[tag]);
-      for (const k of RETIRED) expect(localStorage.getItem(k), k).toBeNull();
+      // P8 (v0.23.2): the recording run deletes nothing; the retired keys go on a later load (below).
+      for (const k of RETIRED) expect(localStorage.getItem(k), k).toBe(fx.local[k] ?? null);
       // I1: every other key v0.22.0 left is untouched, decisions included; only the acceptance goes (§9.3, I8).
       for (const [k, v] of Object.entries(fx.local)) {
         if (RETIRED.includes(k) || k === 'ahp/tos-accepted-version') continue;
-        if (k === 'ahp/tos-write-pending' && v === 'true') continue;
         expect(localStorage.getItem(k), k).toBe(v);
       }
       expect(liveModelKeys()).toEqual(modelKeys(fx.local));
-      expect(Object.keys(sessionStorage).filter((k) => k.startsWith('ahp/uploadOfferKept/'))).toEqual([]);
       if (fx.session['spert:pendingInviteToken']) expect(sessionStorage.getItem('spert:pendingInviteToken')).toBe(fx.session['spert:pendingInviteToken']);
       // I2
       expect(tileTitles().sort()).toEqual(indexTitles(fx));
 
-      // The boot phase runs once: a mode key written now is not identified again.
+      // The next load: the boot phase does not run again (a mode key written now is not identified again), and the
+      // retired keys, identified by the earlier run, go (P8).
       cleanup();
       localStorage.setItem('ahp/storageMode', 'cloud');
       mountApp();
       await flush();
-      expect(localStorage.getItem('ahp/storageMode')).toBe('cloud');
       expect(localStorage.getItem('ahp/acct/oldMode')).toBe(OLD_MODE[tag]);
+      for (const k of RETIRED) expect(localStorage.getItem(k), k).toBeNull();
+      if (fx.local['ahp/tos-write-pending'] === 'true') expect(localStorage.getItem('ahp/tos-write-pending')).toBeNull();
+      expect(Object.keys(sessionStorage).filter((k) => k.startsWith('ahp/uploadOfferKept/'))).toEqual([]);
     });
   }
 
@@ -126,5 +129,45 @@ describe('T12: adoption of every stored state v0.22.0 can leave', () => {
     await restore(makeUser('uid-u'));
     await flush();
     expect(JSON.parse(localStorage.getItem(`ahp/acct/upload/uid-u/${id}`)!).state).toBe('kept');
+  });
+});
+
+describe('T12 (v0.23.2): the boot phase records only where absent, marker first, and deletes only on a later load (P8)', () => {
+  it('a second run (another tab, or a retry) never changes what the first recorded', () => {
+    localStorage.clear();
+    localStorage.setItem('ahp/storageMode', 'cloud');
+    runBootPhase();
+    expect(localStorage.getItem('ahp/acct/oldMode')).toBe('cloud');
+    localStorage.removeItem('ahp/acct/boot'); // as a tab that read before the first one wrote its marker
+    localStorage.setItem('ahp/storageMode', 'local');
+    runBootPhase();
+    expect(localStorage.getItem('ahp/acct/oldMode')).toBe('cloud');
+  });
+
+  it('a marker that cannot be written stops the run before any record; the next load records', () => {
+    localStorage.clear();
+    localStorage.setItem('ahp/storageMode', 'cloud');
+    const original = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === 'ahp/acct/boot') throw new Error('QuotaExceededError');
+      return original.call(this, k, v);
+    });
+    expect(() => runBootPhase()).not.toThrow();
+    expect(localStorage.getItem('ahp/acct/oldMode')).toBeNull();
+    spy.mockRestore();
+    runBootPhase();
+    expect(localStorage.getItem('ahp/acct/oldMode')).toBe('cloud');
+  });
+
+  it('the recording run deletes nothing; the next one deletes the retired keys', () => {
+    localStorage.clear();
+    localStorage.setItem('ahp/storageMode', 'local');
+    localStorage.setItem('ahp/hasUploadedToCloud', 'true');
+    runBootPhase();
+    expect(localStorage.getItem('ahp/storageMode')).toBe('local');
+    expect(localStorage.getItem('ahp/hasUploadedToCloud')).toBe('true');
+    runBootPhase();
+    expect(localStorage.getItem('ahp/storageMode')).toBeNull();
+    expect(localStorage.getItem('ahp/hasUploadedToCloud')).toBeNull();
   });
 });
