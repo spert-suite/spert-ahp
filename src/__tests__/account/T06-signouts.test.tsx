@@ -171,7 +171,6 @@ describe('T6 (v0.23.2): a pending acceptance write is for one Terms version (K6)
     await flush();
     expect(screen.getByText(TERMS)).toBeTruthy();
     expect(readDoc('users/ana')?.['tosVersion']).toBe('an-older-version');
-    expect(localStorage.getItem('ahp/tos-write-pending')).toBeNull();
   });
 
   it('a bare uid left by v0.23.0/1 is the version those releases wrote, so today it still passes and is retried', async () => {
@@ -200,5 +199,18 @@ describe('T6 (v0.23.2): a list read of the first person never marks the second p
     await flush();
     expect(document.querySelector('[data-account-body="unreachable"]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Load decision: Ben’s plan' })).toBeTruthy();
+  });
+});
+
+describe('T6 (v0.23.2): the §8.3 notice names what could not be kept (D20, K8)', () => {
+  it('a delete still unsent when the session ends elsewhere: "Some changes in this tab weren’t saved."', async () => {
+    await signedIn();
+    vi.stubGlobal('confirm', () => true);
+    fake.writes = 'hang';
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete decision: Plan' })));
+    await flush();
+    await act(async () => emitAuth(null));
+    await flush();
+    expect(screen.getByText(ELSEWHERE, { exact: false }).textContent).toContain("Some changes in this tab weren't saved.");
   });
 });

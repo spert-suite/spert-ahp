@@ -128,3 +128,30 @@ describe('T14 (v0.23.2): K8 through the app', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });
+
+describe('T14 (v0.23.2): the upload dialog never outlives its session (-03, Story Map probe 3)', () => {
+  it('a result screen showing at a sign-out elsewhere is gone at the next opening', async () => {
+    seedAdopted('cloud');
+    seedAcceptance('ana');
+    await seedBrowserDecision('Laptop');
+    await seedBrowserDecision('Vendor');
+    mountApp();
+    await flush();
+    await signInInteractive(makeUser('ana'));
+    const line = () => document.querySelector('[data-account-notice="candidates"]') as HTMLElement;
+    fireEvent.click(within(line()).getByRole('button', { name: 'Review…' }));
+    await flush();
+    fireEvent.click(within(uploadDialog()!).getByRole('checkbox', { name: /Laptop/ }));
+    await act(async () => fireEvent.click(within(uploadDialog()!).getByRole('button', { name: 'Move 1 decision' })));
+    await flush();
+    expect(uploadDialog()?.textContent).toContain('Moved 1 decision');
+    await act(async () => emitAuth(null)); // signed out elsewhere, with the result screen up
+    await flush();
+    await signInInteractive(makeUser('ana'));
+    await flush();
+    fireEvent.click(within(line()).getByRole('button', { name: 'Review…' }));
+    await flush();
+    expect(uploadDialog()?.textContent).not.toContain('Moved 1 decision');
+    expect(within(uploadDialog()!).getByRole('button', { name: 'Not now' })).toBeTruthy();
+  });
+});

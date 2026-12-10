@@ -155,6 +155,33 @@ describe('T5: when the offer opens by itself', () => {
     expect(uploadDialog()).toBeNull();
   });
 
+  it('-01 (unreachable): when the settle never read the set, the sign-out still forgets it', async () => {
+    seedAdopted('local');
+    mountApp();
+    await flush();
+    await new LocalStorageAdapter().createModel('made-by-ana', createModelDoc('Ana’s', '', 'user-local-1'), createStructureDoc());
+    fake.offline = true; // Ana's account cannot be reached: the per-account phase never runs for her
+    await signInInteractive(makeUser('ana'));
+    await flush();
+    fake.offline = false;
+    await signOutViaDialog();
+    await signInInteractive(makeUser('ben'));
+    await flush();
+    expect(uploadDialog()).toBeNull();
+  });
+
+  it('D10 opens only for the restore the boot phase hinted at: an interactive first settle does not open it', async () => {
+    seedAdopted('local-signed-in');
+    seedAcceptance('ana');
+    await seedBrowserDecision('Left by someone');
+    mountApp(); // no hint: the boot phase's session did not survive
+    await flush();
+    await signInInteractive(makeUser('ana'));
+    await flush();
+    expect(uploadDialog()).toBeNull();
+    expect(localStorage.getItem('ahp/acct/oldMode')).toBeNull(); // consumed all the same (R5)
+  });
+
   it('A3: dismissed candidates, made here or held, never open it by themselves', async () => {
     seedAdopted('local');
     putHeld('ana', { heldId: 'h1', sourceId: 'acct-1', title: 'Held', shared: false, heldAt: 1, bundle: { meta: createModelDoc('Held', '', 'ana'), structure: createStructureDoc(), collaborators: [], responses: {}, synthesis: null } });
