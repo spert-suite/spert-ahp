@@ -135,6 +135,20 @@ describe('T14c: a session that ends elsewhere during a sign-out by choice (-01)'
     expect(document.body.textContent).not.toContain(signedOutAnnouncement(AHP_WORDS));
   }, 15000);
 
+  it('a change of person while the question is open: ana’s edit is held for ana, and the question closes (§6.2)', async () => {
+    await editedOffline();
+    seedAcceptance('ben');
+    await clickSignOut();
+    await screen.findByRole('alertdialog', {}, { timeout: 8000 });
+    expect(heldFor('ana')).toHaveLength(0); // control
+    fake.writes = 'ok';
+    await act(async () => emitAuth(makeUser('ben')));
+    await flush();
+    expect(heldFor('ana')).toHaveLength(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(chip().getAttribute('aria-label')).toMatch(/^Signed in as /);
+  }, 15000);
+
   it('-03: "Stay signed in", then a sign-out elsewhere later: held, and the notice says so', async () => {
     await editedOffline();
     await clickSignOut();
