@@ -1050,6 +1050,18 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
   override createModelFromBundle(modelId: string, bundle: AHPExportBundle): Promise<void> {
     return this.w(null, () => super.createModelFromBundle(modelId, bundle));
   }
+  /**
+   * The upload's create (ACCT26 §7.4, D9; v0.23.2, design review -03): guarded like every write, but NOT registered with
+   * the pending writes. Its retry is its upload record (I7), so a sign-out never holds it as unsent changes, which a
+   * later move would turn into a second account item.
+   */
+  createUploaded(modelId: string, bundle: AHPExportBundle): Promise<void> {
+    const cur = currentUid();
+    if (cur !== undefined && cur !== this.uid) {
+      return Promise.reject(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
+    }
+    return super.createModelFromBundle(modelId, bundle);
+  }
   override replaceModelFromBundle(existingModelId: string, bundle: AHPExportBundle): Promise<void> {
     return this.w(null, () => super.replaceModelFromBundle(existingModelId, bundle));
   }

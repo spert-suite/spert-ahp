@@ -87,6 +87,11 @@ export function forgetTouched(): void {
 
 export type UploadState = 'pending' | 'moved' | 'kept';
 
+/**
+ * One browser item's upload to one account. Since v0.23.2 it holds no content (P1: AHP's decision is one document): a
+ * retry creates from the browser item only while it still matches `fp`. A v0.23.0/1 record may still carry a `bundle`
+ * field; nothing reads it.
+ */
 export interface UploadRecord {
   /** The account id this account minted for the item (D9), or, for a recognised earlier upload, the shared id. */
   accountId: string;
@@ -94,8 +99,6 @@ export interface UploadRecord {
   /** The browser item's fingerprint when the record was written. */
   fp: string;
   state: UploadState;
-  /** `pending` only: exactly what will be created, so a retry completes the item "as recorded". */
-  bundle?: AHPExportBundle;
 }
 
 /** Browser ids are decision ids; held items use `held:<heldId>`. */
@@ -120,6 +123,27 @@ export function listRecords(uid: string): { browserId: string; rec: UploadRecord
   return lsKeys(prefix)
     .map((k) => ({ browserId: k.slice(prefix.length), rec: lsJSON<UploadRecord>(k) }))
     .filter((r): r is { browserId: string; rec: UploadRecord } => r.rec !== null);
+}
+
+/** Every readable upload record of every account (§9.3 drops `kept` records whose item is gone, P5). */
+export function listAllRecords(): { uid: string; browserId: string; rec: UploadRecord }[] {
+  const out: { uid: string; browserId: string; rec: UploadRecord }[] = [];
+  for (const k of lsKeys(UPLOAD_PREFIX)) {
+    const rest = k.slice(UPLOAD_PREFIX.length);
+    const slash = rest.indexOf('/');
+    const rec = lsJSON<UploadRecord>(k);
+    if (slash <= 0 || !rec) continue;
+    out.push({ uid: rest.slice(0, slash), browserId: rest.slice(slash + 1), rec });
+  }
+  return out;
+}
+
+/**
+ * True when ANY account has a `pending` record for this browser item (§7.1, K4, C4): its move may have landed in that
+ * account, so no account is offered it until that one resolves.
+ */
+export function pendingForAnyUid(browserId: string): boolean {
+  return listAllRecords().some((r) => r.browserId === browserId && r.rec.state === 'pending');
 }
 
 /** True when any account keeps this browser item as a copy (§7.4's marker, shown signed out). */
@@ -187,8 +211,15 @@ export interface MovedLine {
 export function readMovedLine(): MovedLine | null {
   return lsJSON<MovedLine>(MOVED_LINE_KEY);
 }
-export function writeMovedLine(line: MovedLine): void {
-  lsSet(MOVED_LINE_KEY, JSON.stringify(line));
+/**
+ * Records that `n` browser decisions left this browser by a move (§7.4, P3, C5): a line not yet dismissed is added to,
+ * dated by the latest move. Names no item and no account.
+ */
+export function addMovedLine(n: number, now: number = Date.now()): void {
+  if (!Number.isInteger(n) || n < 1) return;
+  const prev = readMovedLine();
+  const prevN = prev && Number.isInteger(prev.n) && prev.n > 0 ? prev.n : 0;
+  lsSet(MOVED_LINE_KEY, JSON.stringify({ n: prevN + n, at: now }));
 }
 export function clearMovedLine(): void {
   lsRemove(MOVED_LINE_KEY);

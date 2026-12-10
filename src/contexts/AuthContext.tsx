@@ -33,6 +33,7 @@ import {
 } from '../account/pendingWrites';
 import { forgetTouched, mintHeldId, putHeld } from '../account/records';
 import { endSession, sessionGeneration } from '../account/sessionEnd';
+import { dropOrphanKeptRecords } from '../account/upload';
 import { setCurrentUidSource } from '../account/session';
 import { forgetAccountAttribution } from '../account/attribution';
 import { AHP_WORDS } from '../account/words';
@@ -89,6 +90,11 @@ export interface AuthContextType {
   announcement: string;
   /** Rises at every interactive sign-in's settle, so the upload offer may open (§7.2). */
   interactiveSignIns: number;
+  /**
+   * The settle was this page's first, a restore (not interactive) of the session whose hint was present at load: D10's
+   * tightening (§7.2, as Story Map's C2-07), so the first-visit offer opens for the session the boot phase found.
+   */
+  settledByRestoreWithHint: boolean;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
@@ -203,6 +209,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<AccountNotice | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [interactiveSignIns, setInteractiveSignIns] = useState(0);
+  const [settledByRestoreWithHint, setSettledByRestoreWithHint] = useState(false);
+  /** The hint as this page found it at load (after the boot phase), and whether any settle has happened since. */
+  const hintAtLoadRef = useRef(hasHint());
+  const settledOnceRef = useRef(false);
   const [termsRequest, setTermsRequest] = useState<((accepted: boolean) => void) | null>(null);
 
   const statusRef = useRef(status);
@@ -249,9 +259,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await sharedSteps({ signOut: false });
       setNotice({ kind: 'elsewhere', held });
     } else if (!prev) {
-      // §9.3: what a session that ended while the page was closed left behind.
+      // §9.3: what a session that ended while the page was closed left behind, and kept records whose copy is gone (P5).
       removeHint();
       clearLocalAcceptance();
+      dropOrphanKeptRecords();
     }
     continuedWithoutRef.current = false;
     settleSignedOut();
@@ -321,6 +332,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(u);
       setStatus('signedIn');
       setRestoreTimedOut(false);
+      setSettledByRestoreWithHint(!interactive && hintAtLoadRef.current && !settledOnceRef.current);
+      settledOnceRef.current = true;
       if (interactive) setInteractiveSignIns((n) => n + 1);
       else if (terms === 'pending') writeAcceptance(u);
       if (!loggedRestoreRef.current) {
@@ -487,6 +500,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         dismissNotice: () => setNotice(null),
         announcement,
         interactiveSignIns,
+        settledByRestoreWithHint,
       }}
     >
       {children}

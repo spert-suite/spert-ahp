@@ -27,6 +27,7 @@ export function authValue(overrides: Partial<AuthContextType> = {}): AuthContext
     dismissNotice: () => {},
     announcement: '',
     interactiveSignIns: 0,
+    settledByRestoreWithHint: false,
     ...overrides,
   };
 }

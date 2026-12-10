@@ -8,9 +8,7 @@ import { useAccount } from '../../contexts/accountContextValue';
 import { useStorage } from '../../contexts/StorageContext';
 import { useSession } from '../../hooks/useSession';
 import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
-import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { finishMoves, moveOne, type Candidate, type MoveReason } from '../../account/upload';
-import { writeMovedLine } from '../../account/records';
 import { AHP_WORDS } from '../../account/words';
 import {
   CLOSE,
@@ -56,9 +54,22 @@ interface Result {
 /**
  * Moving this browser's decisions into the account (ACCOUNT-CONTRACT §7.3, §7.4; D6, D9). Nothing is ticked at first.
  * Each ticked row becomes a NEW decision in the account; its browser copy leaves only after the account copy is written
- * (I6), at Close, unless "Keep a copy in this browser" is ticked. The dialog cannot be closed while a move runs.
+ * (I6), at Close, and only if it is unchanged since (R1), unless "Keep a copy in this browser" is ticked. The dialog
+ * cannot be closed while a move runs.
+ *
+ * The shell renders nothing while closed. The dialog's state lives in a body keyed by the account and the opening
+ * (v0.23.2, Story Map's review -03), so every opening, by anyone, starts on the choosing screen: a result screen never
+ * outlives its session, and a move cut short by a sign-out never leaves an un-closable "Moving…".
  */
 export default function UploadDialog() {
+  const { user } = useAuth();
+  const { adapter } = useStorage();
+  const { upload } = useAccount();
+  if (!upload.open || !user || !(adapter instanceof FirestoreAdapter)) return null;
+  return <UploadDialogBody key={`${user.uid}:${upload.opening}`} />;
+}
+
+function UploadDialogBody() {
   const { user } = useAuth();
   const { adapter } = useStorage();
   const { upload, closeUpload, candidates, refreshCandidates, bumpList } = useAccount();
@@ -81,10 +92,7 @@ export default function UploadDialog() {
   const close = async () => {
     if (phase === 'moving') return;
     if (phase === 'result' && result && user) {
-      const removed = await finishMoves(user.uid, result.moved, keep);
-      if (removed > 0 && (await new LocalStorageAdapter().listModels()).length === 0) {
-        writeMovedLine({ n: removed, at: Date.now() });
-      }
+      await finishMoves(user.uid, result.moved, keep); // adds what left this browser to the moved line (P3)
       bumpList();
       await refreshCandidates();
     }
@@ -114,7 +122,7 @@ export default function UploadDialog() {
       if (r.status === 'moved') {
         out.moved.push(c.key);
         if (c.kind === 'browser') out.movedBrowser++;
-      } else {
+      } else if (r.status === 'failed') {
         out.failed.push({ title: c.title, reason: r.reason });
       }
     }

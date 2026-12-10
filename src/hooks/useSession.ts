@@ -17,6 +17,15 @@ function getOrCreateSessionId(): string {
 }
 
 /**
+ * This browser's local session id (`ahp/sessionUserId`), the author of its decisions: the value `useSession()` gives.
+ * The account's per-account phase reads it outside React for a resumed move (ACCT26 v0.23.2, design review -16), so a
+ * resumed move builds exactly what the dialog's move would.
+ */
+export function getSessionUserId(): string {
+  return getOrCreateSessionId();
+}
+
+/**
  * Returns a stable workspace UUID for this browser. Used for model
  * fingerprinting (_originRef) so that provenance is preserved across
  * local → cloud migration. Generated once, never changes.

@@ -16,6 +16,7 @@
  * | `ahp/acct/dismissed/<uid>` | browser ids the person said not to show again for | yes |
  * | `ahp/acct/d10/<uid>` | D10's "shown" marker | yes |
  * | `ahp/acct/movedLine` | the signed-out "were moved" line (§7.4) | yes |
+ * | `ahp/acct/lock/<uid>` | the account lock's fallback timestamp where Web Locks are missing (v0.23.2, K3) | yes |
  */
 
 export const BOOT_KEY = 'ahp/acct/boot';
@@ -26,6 +27,12 @@ export const UPLOAD_PREFIX = 'ahp/acct/upload/';
 export const HELD_PREFIX = 'ahp/acct/held/';
 export const DISMISSED_PREFIX = 'ahp/acct/dismissed/';
 export const D10_PREFIX = 'ahp/acct/d10/';
+export const LOCK_PREFIX = 'ahp/acct/lock/';
+
+/** The account lock's fallback key (`lock.ts`), where the browser has no Web Locks. */
+export function lockFallbackKey(uid: string): string {
+  return `${LOCK_PREFIX}${uid}`;
+}
 
 /** Keys v0.22.0 and earlier wrote, identified and retired by the boot phase. */
 export const LEGACY_MODE_KEY = 'ahp/storageMode';

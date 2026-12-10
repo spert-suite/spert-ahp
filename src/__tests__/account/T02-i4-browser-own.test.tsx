@@ -26,6 +26,9 @@ const EXCLUDED = [
   'local:ahp/acct/hint',
   'local:ahp/acct/upload/',
   'local:ahp/acct/d10/',
+  // v0.23.2: D10's record, consumed at the first signed-in settle (R5), and the account lock's fallback key (K3).
+  'local:ahp/acct/oldMode',
+  'local:ahp/acct/lock/',
   'local:ahp/acct/dismissed/',
 ];
 const kept = (snap: Record<string, string>) =>

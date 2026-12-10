@@ -9,6 +9,8 @@ import type { Candidate } from '../account/upload';
 export interface UploadOfferState {
   open: boolean;
   d10: boolean;
+  /** Rises at every opening: the dialog's state is keyed by it and the account, so it never outlives either (-03). */
+  opening: number;
 }
 
 export interface AccountContextType {
@@ -35,7 +37,7 @@ const NO_ACCOUNT: AccountContextType = {
   dialogOpen: false,
   openAccountDialog: () => {},
   closeAccountDialog: () => {},
-  upload: { open: false, d10: false },
+  upload: { open: false, d10: false, opening: 0 },
   openUpload: () => {},
   closeUpload: () => {},
   candidates: [],
