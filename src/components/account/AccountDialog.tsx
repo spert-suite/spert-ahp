@@ -3,7 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { useCallback, useId, useRef, useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth, type UnsentQuestion as Question } from '../../contexts/AuthContext';
 import { useAccount } from '../../contexts/accountContextValue';
 import { countable } from '../../account/upload';
 import { AHP_WORDS } from '../../account/words';
@@ -12,6 +12,7 @@ import {
   ACCOUNT_SIGNED_OUT_TITLE,
   CLOSE,
   KEEP_AND_SIGN_OUT,
+  UNSENT_LOST_ADDENDUM,
   MICROSOFT_NOTE,
   NO_FIREBASE_TEXT,
   REVIEW,
@@ -48,8 +49,11 @@ const BTN_SECONDARY =
   'px-4 py-2 text-sm text-gray-800 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50';
 const BTN_PRIMARY = 'px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md disabled:opacity-50';
 
-/** I9's question (§8.1), when a sign-out by choice finds changes the account does not have. Labelled by its prompt. */
-function UnsentQuestion({ onChoose }: { onChoose: (c: 'stay' | 'keep' | 'anyway') => void }) {
+/**
+ * I9's question (§8.1), when a sign-out by choice finds changes the account does not have. Labelled by its prompt. It
+ * never offers to keep what it cannot keep, and names what it cannot (K8, D20).
+ */
+function UnsentQuestion({ question, onChoose }: { question: Question; onChoose: (c: 'stay' | 'keep' | 'anyway') => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLParagraphElement>(null);
   const promptId = useId();
@@ -61,13 +65,16 @@ function UnsentQuestion({ onChoose }: { onChoose: (c: 'stay' | 'keep' | 'anyway'
         <p id={promptId} ref={promptRef} tabIndex={-1} className={`${TEXT} font-medium outline-none`}>
           {UNSENT_PROMPT}
         </p>
+        {question.lost && <p className={TEXT}>{UNSENT_LOST_ADDENDUM}</p>}
         <div className="flex flex-col gap-2">
           <button type="button" onClick={stay} className={BTN_PRIMARY}>
             {STAY_SIGNED_IN}
           </button>
-          <button type="button" onClick={() => onChoose('keep')} className={BTN_SECONDARY}>
-            {KEEP_AND_SIGN_OUT}
-          </button>
+          {question.canKeep && (
+            <button type="button" onClick={() => onChoose('keep')} className={BTN_SECONDARY}>
+              {KEEP_AND_SIGN_OUT}
+            </button>
+          )}
           <button type="button" onClick={() => onChoose('anyway')} className={BTN_SECONDARY}>
             {SIGN_OUT_ANYWAY}
           </button>
@@ -112,24 +119,24 @@ export default function AccountDialog() {
   const { status, user, firebaseAvailable, setupFailed, signOutByChoice, resolveUnsent, signingOut } = useAuth();
   const { dialogOpen, closeAccountDialog, candidates, openUpload } = useAccount();
   const { error, busy, signIn } = useSignIn();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Question | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const signedIn = status === 'signedIn' && user !== null;
   // The focus key changes when the dialog opens and when it switches view, so focus starts on the title each time (§5).
-  useDialog(ref, titleRef, closeAccountDialog, signingOut || busy !== null || asking, `${dialogOpen}:${signedIn}`);
+  useDialog(ref, titleRef, closeAccountDialog, signingOut || busy !== null || asking !== null, `${dialogOpen}:${signedIn}`);
 
   if (!dialogOpen || status === 'restoring') return null;
 
   const handleSignOut = async () => {
     const r = await signOutByChoice();
-    if (r === 'unsent') setAsking(true);
+    if (r !== 'done') setAsking(r);
     else closeAccountDialog();
   };
 
   const choose = async (c: 'stay' | 'keep' | 'anyway') => {
-    setAsking(false);
+    setAsking(null);
     await resolveUnsent(c);
     if (c !== 'stay') closeAccountDialog();
   };
@@ -140,7 +147,7 @@ export default function AccountDialog() {
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40"
       onClick={() => {
-        if (!signingOut && busy === null && !asking) closeAccountDialog();
+        if (!signingOut && busy === null && asking === null) closeAccountDialog();
       }}
     >
       <div
@@ -230,7 +237,7 @@ export default function AccountDialog() {
           </>
         )}
       </div>
-      {asking && <UnsentQuestion onChoose={(c) => void choose(c)} />}
+      {asking && <UnsentQuestion question={asking} onChoose={(c) => void choose(c)} />}
     </div>
   );
 }

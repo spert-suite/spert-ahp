@@ -13,6 +13,7 @@ import {
   GOT_IT,
   REVIEW,
   UNSENT_KEPT_ADDENDUM,
+  UNSENT_LOST_ADDENDUM,
   candidatesText,
   movedLine,
   signedOutElsewhereNotice,
@@ -29,6 +30,7 @@ export function SignOutNotice() {
       <p>
         {text}
         {notice.held && <> {UNSENT_KEPT_ADDENDUM}</>}
+        {notice.lost && <> {UNSENT_LOST_ADDENDUM}</>}
       </p>
       <button type="button" onClick={dismissNotice} className="sf-notice-dismiss">
         {GOT_IT}
@@ -37,7 +39,7 @@ export function SignOutNotice() {
   );
 }
 
-/** Notice 6 of §11.1: signed out, after a move emptied this browser's list (§7.4). Names no item and no account. */
+/** Notice 6 of §11.1: signed out, after a move took decisions out of this browser (§7.4, P3). Names no item and no account. */
 export function MovedLineNotice() {
   const { status } = useAuth();
   const [line, setLine] = useState(readMovedLine);

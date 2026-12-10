@@ -4,6 +4,7 @@
 
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { getDb } from '../lib/firebase';
+import { registerFlushParticipant, trackWrite } from './pendingWrites';
 import { lsGet, lsSet } from './keys';
 
 /**
@@ -88,9 +89,14 @@ export async function loadAccountAttribution(uid: string): Promise<void> {
   emit();
 }
 
-/** Signing out (§8 step 3): the account's value leaves memory. The browser's own is untouched (I4). */
+/**
+ * Signing out (§8 step 3): the account's value leaves memory. The browser's own is untouched (I4). A write still waiting
+ * out its pause is dropped, not sent: a sign-out by choice has already flushed it (it is a flush participant, K8), and
+ * any other sign-out names it with the lost-changes line (v0.23.2; the instance it would use has ended).
+ */
 export function forgetAccountAttribution(): void {
-  flushAttributionWrite();
+  if (writeTimer !== null) clearTimeout(writeTimer);
+  writeTimer = null;
   accountUid = null;
   accountValue = EMPTY;
   emit();
@@ -107,10 +113,17 @@ export function flushAttributionWrite(): void {
   const uid = accountUid;
   const db = getDb();
   if (!uid || !db) return;
-  void setDoc(doc(db, 'spertahp_settings', uid), { [ATTRIBUTION_FIELD]: accountValue }, { merge: true }).catch(
-    (err: unknown) => console.error('[spert-account] attribution write failed:', (err as { code?: string }).code ?? 'unknown'),
+  const value = accountValue;
+  // Registered (K8): a sign-out waits for it, and names it lost if it never lands. Whole-value, so a later one supersedes.
+  void trackWrite({ kind: 'attribution' }, () =>
+    setDoc(doc(db, 'spertahp_settings', uid), { [ATTRIBUTION_FIELD]: value }, { merge: true }),
+  ).catch((err: unknown) =>
+    console.error('[spert-account] attribution write failed:', (err as { code?: string }).code ?? 'unknown'),
   );
 }
+
+// A sign-out by choice flushes the pause first, so the write is in the registry before it waits (K8).
+registerFlushParticipant({ hasPending: () => writeTimer !== null, save: flushAttributionWrite });
 
 export function setExportAttribution(value: ExportAttribution): void {
   if (accountUid && getDb()) {

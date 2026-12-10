@@ -5,23 +5,47 @@
 import type { AHPExportBundle } from '../types/ahp';
 
 /**
- * What this page has not yet got into the account (ACCOUNT-CONTRACT §8.1, I9), and the hooks that let a sign-out find it.
+ * What this page has not yet got into the account (ACCOUNT-CONTRACT §8.1, K8, I9), and how a sign-out holds it. v0.23.2
+ * specifies the registry rule by rule (the patch's Step 1c §3); the SDK's own cache cannot be the source of a hold, since
+ * it drops a person's unsent writes once they are not its current user (M5, contract §8.1), so holds come from here.
  *
- * "Pending" has three kinds (§8.1, corrected at the AHP pilot):
- *  1. debounce timers (useMatrix's 1500 ms comparison save);
- *  2. drafts in a focused field not yet committed (useBufferedField);
- *  3. writes already handed to the SDK. Every FirestoreAdapter write goes through `trackWrite`, with an INTENT that can
- *     re-apply the change to a snapshot of the decision. An intent stays "unconfirmed" until its write resolves; a write
- *     that fails, hangs or is refused keeps it.
+ * "Pending" has three kinds (§8.1): debounce timers and focused drafts (flush participants, which save through the normal
+ * path when asked), and writes already handed to the SDK, each registered here with its KIND:
  *
- * The first two register as flush participants. A sign-out by choice calls `flushParticipants()` (each saves through
- * the normal path) and then `settlePendingWrites(5000)`. To HOLD unsent changes (§8.1 "Keep them", §8.3, a change of
- * person), `snapshotOpenDecision()` takes the open decision as this tab has it and re-applies every unconfirmed intent.
+ * | kind | writes | class |
+ * |---|---|---|
+ * | edit | updateModel, updateStructure, updateResponse, saveComparisons | holdable: an intent re-applied on the base |
+ * | create | createModel (New Decision), createModelFromBundle (import) | holdable: its own content is the base |
+ * | replace | replaceModelFromBundle (import over a decision) | holdable: its bundle is the base |
+ * | reorder, attribution, synthesis | reorderModels, the attribution write, saveSynthesis | unholdable; whole-value |
+ * | delete, leave, member | deleteModel, leaveModel, the collaborator writes | unholdable; nothing re-sends them |
+ *
+ * Not registered: the move's create (`createUploaded`; its record is its retry) and `createResponse` (an empty response
+ * the app recreates whenever it is missing).
+ *
+ * The rules:
+ *  1. An edit refreshes its decision's base from the open decision, only when the open decision is that one.
+ *  2. A create or replace sets the base to its own content.
+ *  3. A base goes when its decision has no holdable entry left.
+ *  4. A hold takes, for every decision with a holdable entry and a base, the base with every unconfirmed intent
+ *     re-applied in registration order. An intent that leaves its input unchanged is lost, not held; a decision whose
+ *     every unsent change was such an intent is not held at all.
+ *  5. An entry leaves when its own write resolves. A failed whole-value entry also leaves when a later write of the
+ *     same kind and decision resolves; a failed edit, delete, leave or member write stays until the session ends.
  */
 
-export interface WriteIntent {
-  modelId: string;
-  apply: (bundle: AHPExportBundle) => AHPExportBundle;
+export type WriteKind = 'edit' | 'create' | 'replace' | 'reorder' | 'attribution' | 'synthesis' | 'delete' | 'leave' | 'member';
+
+/** An edit's change, re-applied to a copy of the decision (an idempotent merge). */
+export type WriteIntent = (bundle: AHPExportBundle) => AHPExportBundle;
+
+export interface WriteMeta {
+  kind: WriteKind;
+  modelId?: string;
+  /** `edit` only. */
+  apply?: WriteIntent;
+  /** `create` and `replace` only: the decision as the write makes it. */
+  base?: AHPExportBundle;
 }
 
 export interface FlushParticipant {
@@ -29,65 +53,149 @@ export interface FlushParticipant {
   save: () => void;
 }
 
-const inflight = new Set<Promise<unknown>>();
-const unconfirmed = new Map<number, WriteIntent>();
+interface Entry extends WriteMeta {
+  state: 'pending' | 'failed';
+  settled: Promise<void>;
+}
+
+const HOLDABLE: ReadonlySet<WriteKind> = new Set(['edit', 'create', 'replace']);
+const WHOLE_VALUE: ReadonlySet<WriteKind> = new Set(['create', 'replace', 'reorder', 'attribution', 'synthesis']);
+
+/** In registration order (a Map keeps insertion order). */
+const entries = new Map<number, Entry>();
+const bases = new Map<string, AHPExportBundle>();
 const participants = new Set<FlushParticipant>();
 let seq = 0;
+/** Bumped at every session boundary, so a write of an earlier session that settles later changes nothing. */
+let generation = 0;
 
-export function trackWrite<T>(intent: WriteIntent | null, run: () => Promise<T>): Promise<T> {
+function setBase(meta: WriteMeta): void {
+  if (!meta.modelId) return;
+  if (meta.kind === 'create' || meta.kind === 'replace') {
+    if (meta.base) bases.set(meta.modelId, structuredClone(meta.base));
+    return;
+  }
+  if (meta.kind !== 'edit') return;
+  const open = openDecision?.() ?? null;
+  if (open && open.modelId === meta.modelId) bases.set(meta.modelId, structuredClone(open.bundle));
+}
+
+function dropBaseIfIdle(modelId: string | undefined): void {
+  if (!modelId) return;
+  for (const e of entries.values()) if (e.modelId === modelId && HOLDABLE.has(e.kind)) return;
+  bases.delete(modelId);
+}
+
+/**
+ * Registers a write and returns the SAME result the caller would have had: registering never changes what the caller
+ * sees, a rejection still reaches its own `catch`.
+ */
+export function trackWrite<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T> {
   const id = ++seq;
-  if (intent) unconfirmed.set(id, intent);
+  const gen = generation;
+  setBase(meta);
   let p: Promise<T>;
   try {
     p = run();
   } catch (e) {
     p = Promise.reject(e);
   }
-  const tracked = p.then(
-    (v) => {
-      unconfirmed.delete(id);
-      return v;
+  const settled = p.then(
+    () => {
+      if (gen !== generation) return;
+      entries.delete(id);
+      if (WHOLE_VALUE.has(meta.kind)) {
+        for (const [k, e] of entries) {
+          if (e.state === 'failed' && e.kind === meta.kind && e.modelId === meta.modelId) entries.delete(k);
+        }
+      }
+      dropBaseIfIdle(meta.modelId);
     },
-    (e: unknown) => {
-      throw e;
+    () => {
+      if (gen !== generation) return;
+      const e = entries.get(id);
+      if (e) e.state = 'failed';
     },
   );
-  const settled = tracked.then(
-    () => undefined,
-    () => undefined,
-  );
-  inflight.add(settled);
-  void settled.then(() => inflight.delete(settled));
-  return tracked;
+  entries.set(id, { ...meta, state: 'pending', settled });
+  return p;
 }
 
 /**
- * Awaits every write handed to the SDK, for up to `timeoutMs`. 'failed' when a change is still unconfirmed: its write
- * failed or was refused. A failed write that carried no change of the person's (a create, a Leave) has its own error.
+ * Awaits every registered write still pending, for up to `timeoutMs`. 'ok' when nothing is left unconfirmed; 'failed'
+ * when something failed; 'timeout' when something is still pending.
  */
 export async function settlePendingWrites(timeoutMs: number): Promise<'ok' | 'failed' | 'timeout'> {
-  const all = Promise.all([...inflight]).then(() => 'done' as const);
+  const waiting = [...entries.values()].filter((e) => e.state === 'pending').map((e) => e.settled);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<'timeout'>((r) => {
     timer = setTimeout(() => r('timeout'), timeoutMs);
   });
-  const r = await Promise.race([all, limit]);
+  await Promise.race([Promise.all(waiting), limit]);
   if (timer !== undefined) clearTimeout(timer);
-  if (r === 'timeout') return 'timeout';
-  return unconfirmed.size > 0 ? 'failed' : 'ok';
+  await Promise.resolve();
+  const left = [...entries.values()];
+  if (left.length === 0) return 'ok';
+  return left.some((e) => e.state === 'pending') ? 'timeout' : 'failed';
 }
 
 export function hasUnconfirmedWrites(): boolean {
-  return unconfirmed.size > 0 || inflight.size > 0;
+  return entries.size > 0;
+}
+
+export interface HoldPlan {
+  /** Each decision with unsent changes that can be held, as the page last had it with those changes re-applied. */
+  holds: { modelId: string; bundle: AHPExportBundle }[];
+  /** Something unsent cannot be held: "Some changes in this tab weren't saved." (D20). */
+  lost: boolean;
+}
+
+/** Rule 4: what a hold would take now, and whether anything unsent cannot be held. */
+export function holdPlan(): HoldPlan {
+  let lost = false;
+  const byModel = new Map<string, Entry[]>();
+  for (const e of entries.values()) {
+    if (!HOLDABLE.has(e.kind) || !e.modelId) {
+      lost = true;
+      continue;
+    }
+    byModel.set(e.modelId, [...(byModel.get(e.modelId) ?? []), e]);
+  }
+  const holds: HoldPlan['holds'] = [];
+  for (const [modelId, list] of byModel) {
+    const base = bases.get(modelId);
+    const one = base ? reapply(base, list) : null;
+    if (!one || one.lost) lost = true;
+    if (one?.changed) holds.push({ modelId, bundle: one.bundle });
+  }
+  return { holds, lost };
+}
+
+/** One decision: its base with its unconfirmed changes re-applied in order. */
+function reapply(base: AHPExportBundle, list: readonly Entry[]): { bundle: AHPExportBundle; changed: boolean; lost: boolean } {
+  let bundle = structuredClone(base);
+  let changed = false;
+  let lost = false;
+  for (const e of list) {
+    if (e.kind !== 'edit' || !e.apply) {
+      changed = true; // a create or replace: its content is the change
+      continue;
+    }
+    const next = e.apply(bundle);
+    if (next === bundle) lost = true; // the intent could not carry its change
+    else [bundle, changed] = [next, true];
+  }
+  return { bundle, changed, lost };
 }
 
 /**
  * Called when a session ends or starts: nothing pending belongs to the next one. Writes still in flight from the last
- * session are forgotten too, or a write that never settles (offline) would hold up every later sign-out.
+ * session are forgotten too, or a write that never settles (an ended instance's) would hold up every later sign-out.
  */
 export function resetPendingWrites(): void {
-  unconfirmed.clear();
-  inflight.clear();
+  generation++;
+  entries.clear();
+  bases.clear();
 }
 
 export function registerFlushParticipant(p: FlushParticipant): () => void {
@@ -97,10 +205,6 @@ export function registerFlushParticipant(p: FlushParticipant): () => void {
   };
 }
 
-export function participantsHavePending(): boolean {
-  for (const p of participants) if (p.hasPending()) return true;
-  return false;
-}
 
 /** Each participant saves what it holds, through its normal path, synchronously into the adapter. */
 export function flushParticipants(): void {
@@ -129,23 +233,7 @@ export function registerOpenDecision(fn: () => OpenDecision | null): () => void 
   };
 }
 
-/** The open decision as this tab has it, with every unconfirmed write re-applied; null when none is open. */
-export function snapshotOpenDecision(): OpenDecision | null {
-  const base = openDecision?.() ?? null;
-  if (!base) return null;
-  let bundle = structuredClone(base.bundle);
-  for (const intent of unconfirmed.values()) if (intent.modelId === base.modelId) bundle = intent.apply(bundle);
-  return { modelId: base.modelId, bundle };
-}
 
-/** True when the open decision has changes the account may not have. */
-export function openDecisionHasUnsent(): boolean {
-  const base = openDecision?.() ?? null;
-  if (!base) return false;
-  if (participantsHavePending()) return true;
-  for (const intent of unconfirmed.values()) if (intent.modelId === base.modelId) return true;
-  return false;
-}
 
 // ── Going to the collection screen (§6.2 step 3, §8 step 6) ────────────────────────────────────────────────────
 

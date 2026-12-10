@@ -26,10 +26,9 @@ import { hasHint, removeHint, runBootPhase, writeHint } from '../account/keys';
 import {
   flushParticipants,
   goToCollection,
-  openDecisionHasUnsent,
+  holdPlan,
   resetPendingWrites,
   settlePendingWrites,
-  snapshotOpenDecision,
 } from '../account/pendingWrites';
 import { forgetTouched, mintHeldId, putHeld } from '../account/records';
 import { endSession, sessionGeneration } from '../account/sessionEnd';
@@ -64,6 +63,13 @@ export type SignInResult = { ok: true } | { ok: false; code: string } | { cancel
 export interface AccountNotice {
   kind: 'terms' | 'elsewhere';
   held: boolean;
+  /** Something unsent could not be held: the notice adds "Some changes in this tab weren't saved." (D20, K8). */
+  lost: boolean;
+}
+/** I9's question at a sign-out by choice (§8.1, K8): offer "Keep" only when something can be kept. */
+export interface UnsentQuestion {
+  canKeep: boolean;
+  lost: boolean;
 }
 
 export interface AuthContextType {
@@ -80,8 +86,8 @@ export interface AuthContextType {
   signingIn: Provider | null;
   setupFailed: boolean;
   clearSetupFailed: () => void;
-  /** 'unsent' when changes have not reached the account: the caller asks (§8.1), then calls resolveUnsent. */
-  signOutByChoice: () => Promise<'done' | 'unsent'>;
+  /** The question when changes have not reached the account: the caller asks (§8.1), then calls resolveUnsent. */
+  signOutByChoice: () => Promise<'done' | UnsentQuestion>;
   resolveUnsent: (choice: 'stay' | 'keep' | 'anyway') => Promise<void>;
   signingOut: boolean;
   notice: AccountNotice | null;
@@ -149,25 +155,25 @@ function errCode(err: unknown): string {
 }
 
 /**
- * Holds the open decision's unsent changes for `uid` (I3, I9, D12): each participant saves through its normal path
- * (a write the guard refuses stays unconfirmed), then the decision as this tab has it is kept under that account only.
+ * Holds every decision with unsent changes for `uid` (I3, I9, D12, K8): each participant saves through its normal path
+ * (a write the guard refuses stays unconfirmed), then each decision is kept, as the page last had it with its unsent
+ * changes re-applied, under that account only. `lost` when something unsent could not be held.
  */
-function holdUnsent(uid: string): boolean {
-  const before = openDecisionHasUnsent();
+function holdUnsent(uid: string): { held: boolean; lost: boolean } {
   flushParticipants();
-  if (!before && !openDecisionHasUnsent()) return false;
-  const snap = snapshotOpenDecision();
-  if (!snap) return false;
-  const own = snap.bundle.collaborators.find((c) => c.userId === uid);
-  putHeld(uid, {
-    heldId: mintHeldId(),
-    sourceId: snap.modelId,
-    title: snap.bundle.meta.title,
-    shared: !own || own.role !== 'owner',
-    heldAt: Date.now(),
-    bundle: snap.bundle,
-  });
-  return true;
+  const plan = holdPlan();
+  for (const h of plan.holds) {
+    const own = h.bundle.collaborators.find((c) => c.userId === uid);
+    putHeld(uid, {
+      heldId: mintHeldId(),
+      sourceId: h.modelId,
+      title: h.bundle.meta.title,
+      shared: !own || own.role !== 'owner',
+      heldAt: Date.now(),
+      bundle: h.bundle,
+    });
+  }
+  return { held: plan.holds.length > 0, lost: plan.lost };
 }
 
 /**
@@ -255,9 +261,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const reason = reasonRef.current;
     reasonRef.current = null;
     if (prev && reason === null) {
-      const held = holdUnsent(prev.uid);
+      const h = holdUnsent(prev.uid);
       await sharedSteps({ signOut: false });
-      setNotice({ kind: 'elsewhere', held });
+      setNotice({ kind: 'elsewhere', ...h });
     } else if (!prev) {
       // §9.3: what a session that ended while the page was closed left behind, and kept records whose copy is gone (P5).
       removeHint();
@@ -303,9 +309,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // §8.2: the Terms changed. Held where the session still allows; the notice says so.
       lastUserRef.current = u;
       reasonRef.current = 'terms';
-      const held = holdUnsent(u.uid);
+      const h = holdUnsent(u.uid);
       await sharedSteps({ signOut: true });
-      setNotice({ kind: 'terms', held });
+      setNotice({ kind: 'terms', ...h });
       if (!auth?.currentUser) {
         reasonRef.current = null;
         settleSignedOut();
@@ -444,7 +450,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [settleSignedOut],
   );
 
-  const signOutByChoice = useCallback(async (): Promise<'done' | 'unsent'> => {
+  const signOutByChoice = useCallback(async (): Promise<'done' | UnsentQuestion> => {
     reasonRef.current = 'choice';
     setSigningOut(true);
     const t = nowMs();
@@ -454,7 +460,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     console.info(`[spert-account] flush settled in ${ms} ms (${r})`);
     if (r !== 'ok') {
       setSigningOut(false);
-      return 'unsent';
+      const plan = holdPlan();
+      return { canKeep: plan.holds.length > 0, lost: plan.lost };
     }
     await completeSignOut(false, false);
     return 'done';
