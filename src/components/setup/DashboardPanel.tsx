@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { exportAllModels } from '../../storage/exportAllModels';
 import { getOrCreateWorkspaceId } from '../../hooks/useSession';
 import { useAuth } from '../../contexts/AuthContext';
@@ -12,6 +12,8 @@ import { useImportState } from '../../hooks/useImportState';
 import ImportPreviewSection from './ImportPreviewSection';
 import { useAccount } from '../../contexts/accountContextValue';
 import { isKeptCopy } from '../../account/records';
+import { sessionGeneration } from '../../account/sessionEnd';
+import { WaitingBody } from '../account/AccountBody';
 import { KEPT_COPY_MARKER } from '../../lib/spert-account';
 import HeadingRow from '../shell/HeadingRow';
 import { TrashIcon } from '../icons/TrashIcon';
@@ -23,7 +25,7 @@ import { PANEL_RED } from '../settings/leaveDecisionClasses';
 import { DragHandleIcon } from '../icons/DragHandleIcon';
 import { ToolbarIcon } from '../icons/ToolbarIcon';
 import { TOOLBAR_ICON_PATHS } from '../icons/toolbarIconPaths';
-import type { UseAHPReturn, ModelIndexEntry } from '../../types/ahp';
+import type { UseAHPReturn, ModelIndexEntry, StorageAdapter } from '../../types/ahp';
 
 interface DashboardPanelProps {
   ahpState: UseAHPReturn;
@@ -41,9 +43,12 @@ function yyyymmdd(): string {
 
 export default function DashboardPanel({ ahpState, userId, onDecisionOpened, leftNotice, onLeft }: DashboardPanelProps) {
   const { user } = useAuth();
-  const { mode, cloudDataLoaded, setCloudDataLoaded } = useStorage();
+  const { mode, cloudDataLoaded, setCloudDataLoaded, markUnreachable } = useStorage();
   const { listVersion } = useAccount();
-  const [savedModels, setSavedModels] = useState<ModelIndexEntry[]>([]);
+  // Signed in, no list until this page's own server read returns (v0.23.2, K7, design review -04): the frame's waiting
+  // body shows meanwhile, so neither a stale list nor the Welcome panel is ever shown as the account's.
+  const [savedModels, setSavedModels] = useState<ModelIndexEntry[] | null>(() => (mode === 'cloud' ? null : []));
+  const models = savedModels ?? [];
   const [isExportingAll, setIsExportingAll] = useState(false);
   const [exportAllError, setExportAllError] = useState<string | null>(null);
 
@@ -56,25 +61,52 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
     cloudDataLoaded,
   });
 
-  // Mount-time listModels: signals StorageContext that the active adapter's
-  // initial fetch has resolved. Cancellation guard prevents stale resolution
-  // from a prior adapter from setting the new adapter's gate.
+  /**
+   * Every list load (K7, v0.23.2). Signed in it reads from the server; a failure shows §9.4 (never a stale or empty
+   * list), unless the load belonged to an adapter or a session that has since ended (design review -07): a read ended
+   * by a sign-out rejects `aborted`, and `markUnreachable` ignores it because its session is no longer current. True
+   * when the list was read.
+   */
+  const listFailed = useCallback(
+    (storage: StorageAdapter, gen: number, err: unknown) => {
+      console.error('[DashboardPanel] listModels failed:', (err as { code?: string }).code ?? 'unknown');
+      markUnreachable(storage, gen);
+    },
+    [markUnreachable],
+  );
+
+  const reload = useCallback(async (): Promise<void> => {
+    const storage = ahpState.storage;
+    const gen = sessionGeneration();
+    try {
+      setSavedModels(await storage.listModels());
+    } catch (err) {
+      listFailed(storage, gen, err);
+    }
+  }, [ahpState.storage, listFailed]);
+
+  // Mount-time load: signals StorageContext that the active adapter's initial fetch has resolved. Cancellation guard
+  // prevents a stale resolution from a prior adapter from setting the new adapter's gate.
   useEffect(() => {
     let cancelled = false;
-    ahpState.storage.listModels().then(
-      (models) => {
+    const storage = ahpState.storage;
+    const gen = sessionGeneration();
+    storage.listModels().then(
+      (list) => {
         if (cancelled) return;
-        setSavedModels(models);
+        setSavedModels(list);
         // No-op in local mode (state already true); React bails out of re-render.
         setCloudDataLoaded(true);
       },
-      (err: unknown) => console.error('[DashboardPanel] listModels failed:', (err as { code?: string }).code ?? 'unknown'),
+      (err: unknown) => {
+        if (!cancelled) listFailed(storage, gen, err);
+      },
     );
     return () => {
       cancelled = true;
     };
     // listVersion: a move into the account (ACCT26) changed this list under the page.
-  }, [ahpState.storage, setCloudDataLoaded, listVersion]);
+  }, [ahpState.storage, setCloudDataLoaded, listVersion, listFailed]);
 
   // Re-fetch the model list when AuthContext claims pending invitations OR
   // when an import writes new/replaced models (useImportState dispatches the
@@ -84,11 +116,11 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
       // cloudDataLoaded not updated here — by the time spert:models-changed
       // fires (post-import), cloudDataLoaded is already true from the
       // mount-time fetch above.
-      void ahpState.storage.listModels().then(setSavedModels);
+      void reload();
     };
     window.addEventListener('spert:models-changed', onChanged);
     return () => window.removeEventListener('spert:models-changed', onChanged);
-  }, [ahpState.storage]);
+  }, [reload]);
 
   const handleCreate = () => {
     // Create an untitled draft and let the user fill in title/goal on
@@ -111,22 +143,24 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
     const label = modelTitle.trim() || 'this untitled decision';
     if (!window.confirm(`Delete "${label}"? This cannot be undone.`)) return;
     await ahpState.storage.deleteModel(modelId);
-    setSavedModels(await ahpState.storage.listModels());
+    await reload();
   };
 
   const tileLeave = useTileLeave({
     leaveModel: (modelId) => ahpState.leaveModel(modelId),
     onLeft,
-    reload: async () => setSavedModels(await ahpState.storage.listModels()),
+    reload: async () => {
+      await reload();
+    },
   });
 
   const handleExportAll = async () => {
-    if (savedModels.length === 0) return;
+    if (models.length === 0) return;
     setIsExportingAll(true);
     setExportAllError(null);
     try {
       const storageRef = mode === 'cloud' && user ? user.uid : getOrCreateWorkspaceId();
-      const ids = savedModels.map((m) => m.modelId);
+      const ids = models.map((m) => m.modelId);
       const bundle = await exportAllModels(ahpState.storage, ids, storageRef);
       const json = JSON.stringify(bundle, null, 2);
       const filename = `spert-ahp-export-${yyyymmdd()}.json`;
@@ -148,7 +182,7 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
 
   const handleReorder = async (orderedIds: string[]) => {
     // Optimistic local reorder so the UI doesn't jump.
-    const byId = new Map(savedModels.map((m) => [m.modelId, m]));
+    const byId = new Map(models.map((m) => [m.modelId, m]));
     const next: ModelIndexEntry[] = [];
     orderedIds.forEach((id, idx) => {
       const entry = byId.get(id);
@@ -159,11 +193,11 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
       await ahpState.storage.reorderModels(orderedIds);
     } catch {
       // On failure, refetch authoritative order
-      setSavedModels(await ahpState.storage.listModels());
+      await reload();
     }
   };
 
-  const drag = useDragReorder<ModelIndexEntry>(savedModels, 'modelId', (orderedIds) => {
+  const drag = useDragReorder<ModelIndexEntry>(models, 'modelId', (orderedIds) => {
     void handleReorder(orderedIds);
   });
 
@@ -183,7 +217,7 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
     <>
       <button
         onClick={() => { void handleExportAll(); }}
-        disabled={savedModels.length === 0 || isExportingAll}
+        disabled={models.length === 0 || isExportingAll}
         aria-label={isExportingAll ? undefined : 'Export all decisions as JSON'}
         className="sf-btn px-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
       >
@@ -256,9 +290,11 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
         </div>
       )}
 
-      {savedModels.length > 0 ? (
+      {savedModels === null ? (
+        <WaitingBody />
+      ) : models.length > 0 ? (
         <div className="sf-tiles" data-sf="tiles">
-          {savedModels.map((m) => {
+          {models.map((m) => {
             const handlers = drag.handlersFor(m.modelId);
             const isDragging = drag.isDragging(m.modelId);
             const isDragOver = drag.isDragOver(m.modelId);

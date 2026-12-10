@@ -34,6 +34,8 @@ export interface FakeState {
   holdUsersReads: boolean;
   /** v0.23.2, for order assertions: `end#<n>` when instance n ends, `get <path>#<n>` and `list <path>#<n>` per read. */
   events: string[];
+  /** Hold every server list read until the instance ends (it then rejects `aborted`), design review -07. */
+  holdListReads: boolean;
 }
 
 export const fake: FakeState = {
@@ -44,6 +46,7 @@ export const fake: FakeState = {
   log: [],
   holdUsersReads: false,
   events: [],
+  holdListReads: false,
 };
 
 let heldUserReads: (() => void)[] = [];
@@ -101,6 +104,7 @@ export function resetFake(): void {
   fake.log = [];
   fake.holdUsersReads = false;
   fake.events = [];
+  fake.holdListReads = false;
   heldUserReads = [];
   current = newDb();
   inFlight.clear();
@@ -327,6 +331,10 @@ export const firestoreModule = {
     const col = q.kind === 'query' ? q.col : q;
     live(col.db);
     fake.events.push(`list ${col.path}#${(col.db ?? current).n}`);
+    if (fake.holdListReads) {
+      const db = col.db ?? current;
+      await new Promise<void>((_resolve, reject) => inFlight.set(db, [...(inFlight.get(db) ?? []), reject]));
+    }
     if (fake.offline) throw unavailable();
     return readQuery(q);
   },

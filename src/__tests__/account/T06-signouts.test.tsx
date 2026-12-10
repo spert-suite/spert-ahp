@@ -186,3 +186,19 @@ describe('T6 (v0.23.2): a pending acceptance write is for one Terms version (K6)
     expect(readDoc('users/ana')?.['tosVersion']).toBe(TOS_VERSION);
   });
 });
+
+describe('T6 (v0.23.2): a list read of the first person never marks the second person’s account unreachable (-07)', () => {
+  it('a reload in flight at a change of person rejects, and the second person sees their list, not §9.4', async () => {
+    await signedIn('ana');
+    seedAccountDecision('acct-ben', 'Ben’s plan', 'ben');
+    fake.holdListReads = true;
+    window.dispatchEvent(new CustomEvent('spert:models-changed')); // a reload of Ana's list, now in flight
+    await flush();
+    fake.holdListReads = false;
+    await act(async () => emitAuth(makeUser('ben')));
+    await flush();
+    await flush();
+    expect(document.querySelector('[data-account-body="unreachable"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load decision: Ben’s plan' })).toBeTruthy();
+  });
+});

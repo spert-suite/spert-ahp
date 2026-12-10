@@ -43,6 +43,7 @@ export function storageValue(adapter: StorageAdapter, overrides: Partial<Storage
     accountLoad: 'none',
     accountEntries: [],
     retryAccountLoad: () => {},
+    markUnreachable: () => {},
     ...overrides,
   };
 }

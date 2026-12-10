@@ -28,6 +28,8 @@ const EMPTY: ExportAttribution = { name: '', identifier: '' };
 
 let accountUid: string | null = null;
 let accountValue: ExportAttribution = EMPTY;
+/** The account whose value has been read successfully (v0.23.2, design review -06): until then nothing is written. */
+let loadedFor: string | null = null;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -72,21 +74,39 @@ export function getExportAttribution(): ExportAttribution {
   return snapshot;
 }
 
-/** Signing in: read the account's value into memory. A failed read leaves it empty (exports then carry none). */
+/**
+ * Signing in: read the account's value into memory, once per account (v0.23.2, design review -06). A load for the same
+ * account never resets what was read; a failed read leaves the value empty and NOT loaded, so the field stays read-only
+ * and nothing is written until a later load succeeds (exports carry none meanwhile).
+ */
 export async function loadAccountAttribution(uid: string): Promise<void> {
-  accountUid = uid;
-  accountValue = EMPTY;
-  emit();
+  if (accountUid !== uid) {
+    accountUid = uid;
+    accountValue = EMPTY;
+    loadedFor = null;
+    emit();
+  }
   const db = getDb();
-  if (!db) return;
+  if (!db || loadedFor === uid) return;
   try {
     const snap = await getDoc(doc(db, 'spertahp_settings', uid));
     if (accountUid !== uid) return;
     accountValue = snap.exists() ? parse(snap.data()?.[ATTRIBUTION_FIELD]) : EMPTY;
+    loadedFor = uid;
   } catch (err) {
     console.error('[spert-account] attribution read failed:', (err as { code?: string }).code ?? 'unknown');
   }
   emit();
+}
+
+/** True once this account's value has been read (or signed out): the Settings field may be edited. */
+export function isAttributionEditable(): boolean {
+  return accountUid === null || loadedFor === accountUid;
+}
+
+/** The account whose value has been read, or null: StorageContext loads it once per account. */
+export function attributionLoadedFor(): string | null {
+  return loadedFor;
 }
 
 /**
@@ -98,6 +118,7 @@ export function forgetAccountAttribution(): void {
   if (writeTimer !== null) clearTimeout(writeTimer);
   writeTimer = null;
   accountUid = null;
+  loadedFor = null;
   accountValue = EMPTY;
   emit();
 }
@@ -127,6 +148,7 @@ registerFlushParticipant({ hasPending: () => writeTimer !== null, save: flushAtt
 
 export function setExportAttribution(value: ExportAttribution): void {
   if (accountUid && getDb()) {
+    if (loadedFor !== accountUid) return; // -06: never write over the account's value before it has been read
     accountValue = value;
     emit();
     if (writeTimer !== null) clearTimeout(writeTimer);

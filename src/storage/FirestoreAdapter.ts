@@ -1036,6 +1036,16 @@ function mapToPendingInvite(
  * Two writes are guarded but never registered: the move's create (`createUploaded`) and `createResponse`.
  */
 export class FirestoreAdapter extends FirestoreAdapterCore {
+  /**
+   * Every list load while signed in reads FROM THE SERVER (K7, §9.4; v0.23.2): `memoryLocalCache` keeps the last-read
+   * list under its LRU collector, so an offline `getDocs` would show a stale list as the account's. A failure rejects,
+   * and the Decisions page shows §9.4's message. (`computeNextOrder` and `reorderModels`' membership filter stay
+   * `getDocs`: neither is shown, and a cache answer lets an offline create or reorder queue.)
+   */
+  override listModels(): Promise<ModelIndexEntry[]> {
+    return this.listModelsFromServer();
+  }
+
   /** The write guard alone (§6.2, §8.3). */
   private guard<T>(run: () => Promise<T>): Promise<T> {
     const cur = currentUid();
