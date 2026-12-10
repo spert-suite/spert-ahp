@@ -362,7 +362,7 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
         // toolbar's New Decision, in the toolbar's own primary look. AHP has no sample (Nov 8), so no note.
         <div className="sf-empty" data-sf="empty">
           <h2 className="sf-empty-title">
-            Welcome to SPERT<span className="sf-mark">®</span> AHP
+            Welcome to SPERT<span className="sf-mark sf-mark--inline">®</span> AHP
           </h2>
           <p className="sf-empty-text">
             Weigh your alternatives against the criteria that matter to you, two at a time, and see which one ranks
