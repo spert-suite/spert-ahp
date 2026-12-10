@@ -10,7 +10,10 @@ const WORKSPACE_KEY = 'ahp/workspaceId';
 function getOrCreateSessionId(): string {
   let id = localStorage.getItem(SESSION_KEY);
   if (!id) {
-    id = `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // v0.23.2: the random part from the platform's CSPRNG (CodeQL js/insecure-randomness: the id reaches a resumed move).
+    const b = new Uint8Array(4);
+    crypto.getRandomValues(b);
+    id = `user-${Date.now()}-${Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')}`;
     localStorage.setItem(SESSION_KEY, id);
   }
   return id;
