@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { getDb } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 
 export interface ProfileInfo {
@@ -22,7 +22,7 @@ export function useProfiles(userIds: string[]): Record<string, ProfileInfo> {
   const [profileMap, setProfileMap] = useState<Record<string, ProfileInfo>>({});
 
   useEffect(() => {
-    if (!db || userIds.length === 0) {
+    if (!getDb() || userIds.length === 0) {
       setProfileMap({});
       return;
     }
@@ -41,7 +41,7 @@ export function useProfiles(userIds: string[]): Record<string, ProfileInfo> {
             return;
           }
           try {
-            let snap = await getDoc(doc(db!, 'spertahp_profiles', uid));
+            let snap = await getDoc(doc(getDb()!, 'spertahp_profiles', uid));
             if (!snap.exists()) {
               // Fall back to the suite-wide mirror. spertahp_profiles is
               // written on THIS app's sign-in, but the invitation Cloud
@@ -51,7 +51,7 @@ export function useProfiles(userIds: string[]): Record<string, ProfileInfo> {
               // another SPERT app but never opened AHP therefore has no
               // spertahp_profiles doc, and SharingSection falls through to a
               // truncated raw Auth UID.
-              snap = await getDoc(doc(db!, 'spertsuite_profiles', uid));
+              snap = await getDoc(doc(getDb()!, 'spertsuite_profiles', uid));
             }
             if (snap.exists()) {
               const data = snap.data() as { displayName?: string; email?: string };

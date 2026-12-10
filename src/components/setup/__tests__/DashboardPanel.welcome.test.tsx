@@ -48,7 +48,7 @@ describe('the Welcome panel', () => {
     expect(p.className).toBe('sf-empty');
     const title = p.querySelector('h2')!;
     expect(title.className).toBe('sf-empty-title');
-    expect(title.innerHTML).toBe('Welcome to SPERT<span class="sf-mark">®</span> AHP');
+    expect(title.innerHTML).toBe('Welcome to SPERT<span class="sf-mark sf-mark--inline">®</span> AHP');
   });
 
   it('holds the two lines and one button, in that order, and no note', async () => {

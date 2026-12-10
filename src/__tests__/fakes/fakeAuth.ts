@@ -9,7 +9,7 @@
  *   vi.mock('firebase/auth', async () => (await import('<path>/fakes/fakeAuth')).authModule);
  *   vi.mock('<path>/lib/firebase', async () => (await import('<path>/fakes/fakeAuth')).firebaseLibModule);
  */
-import { fake } from './fakeFirestore';
+import { currentFakeDb, fake, replaceFakeDb } from './fakeFirestore';
 
 export interface FakeUser {
   uid: string;
@@ -93,7 +93,9 @@ export const authModule = {
 
 export const firebaseLibModule = {
   auth: fakeAuthInstance,
-  db: { __fake: true },
+  /** The fake Firestore's current instance (v0.23.2): a sign-out ends it and starts another, as `lib/firebase` does. */
+  getDb: () => currentFakeDb(),
+  replaceFirestoreInstance: () => replaceFakeDb(),
   functions: null,
   isFirebaseAvailable: true,
   INVITE_CLAIM_SETTLED_EVENT: 'spert:invite-claim-settled',

@@ -16,3 +16,16 @@ export function setCurrentUidSource(fn: () => string | null | undefined): void {
 export function currentUid(): string | null | undefined {
   return source();
 }
+
+/**
+ * The write guard (§6.2, §8.3): `run` only while Firebase's signed-in user is `uid`; otherwise a `spert/wrong-user`
+ * refusal, and nothing is sent. Every account write goes through it: FirestoreAdapter's, and since v0.23.2 the Export
+ * Attribution write (blind PR review -04), so a change of person never sends one person's write under another's session.
+ */
+export function guardWrite<T>(uid: string, run: () => Promise<T>): Promise<T> {
+  const cur = currentUid();
+  if (cur !== undefined && cur !== uid) {
+    return Promise.reject(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
+  }
+  return run();
+}

@@ -46,7 +46,7 @@ vi.mock('firebase/firestore', () => ({
   getDoc: h.getDocSpy,
 }));
 
-vi.mock('../../lib/firebase', () => ({ db: {} as unknown }));
+vi.mock('../../lib/firebase', () => ({ getDb: () => ({}) as unknown }));
 
 vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ user: h.state.user }),

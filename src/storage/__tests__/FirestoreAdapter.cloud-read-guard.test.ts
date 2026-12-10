@@ -27,11 +27,13 @@ vi.mock('firebase/firestore', () => ({
   query: (...args: unknown[]) => ({ args }),
   where: (...args: unknown[]) => ({ args }),
   getDocs: (...a: unknown[]) => getDocsMock(...a),
+  // v0.23.2 (K7): the app's listModels reads from the server.
+  getDocsFromServer: (...a: unknown[]) => getDocsMock(...a),
   onSnapshot: (_ref: unknown, next: (snap: unknown) => void) => { snapshotNext = next; return () => {}; },
   writeBatch: vi.fn(() => ({ update: vi.fn(), commit: vi.fn() })),
   runTransaction: vi.fn(),
 }));
-vi.mock('../../lib/firebase', () => ({ db: { __mock: true } }));
+vi.mock('../../lib/firebase', () => ({ getDb: () => ({ __mock: true }) }));
 vi.mock('../../lib/callables', () => ({ callRevokeInvite: vi.fn(), callResendInvite: vi.fn(), callUpdateInvite: vi.fn() }));
 
 import { FirestoreAdapter } from '../FirestoreAdapter';

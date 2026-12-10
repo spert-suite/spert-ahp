@@ -63,7 +63,7 @@ vi.mock('firebase/firestore', () => ({
   Timestamp: { fromMillis: (n: number) => ({ toMillis: () => n }) },
 }));
 
-vi.mock('../../lib/firebase', () => ({ db: { __mock: true } }));
+vi.mock('../../lib/firebase', () => ({ getDb: () => ({ __mock: true }) }));
 vi.mock('../../lib/callables', () => ({
   callRevokeInvite: vi.fn(), callResendInvite: vi.fn(), callSendInvitationEmail: vi.fn(),
 }));

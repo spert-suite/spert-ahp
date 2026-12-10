@@ -41,7 +41,7 @@ describe('spert/setup-failed: a failed acceptance write never signs anyone out (
     expect(within(accountDialog()!).getByRole('alert').textContent).toBe(
       plainText(signInErrorMessage(SETUP_FAILED, 'google', AHP_WORDS)!),
     );
-    expect(localStorage.getItem('ahp/tos-write-pending')).toBe('ana');
+    expect(JSON.parse(localStorage.getItem('ahp/tos-write-pending')!)).toEqual({ uid: 'ana', version: TOS_VERSION }); // K6
     expect(readDoc('users/ana')).toBeUndefined();
 
     // The next load: a restore. Any read of users/ana is held, so a check that awaited one could not settle.

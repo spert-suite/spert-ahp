@@ -11,6 +11,7 @@ import {
 } from '../../lib/appNotices';
 import {
   getExportAttribution,
+  isAttributionEditable,
   setExportAttribution,
   subscribeAttribution,
   type ExportAttribution,
@@ -24,6 +25,8 @@ import {
 
 export default function GlobalSettingsPanel() {
   const attribution = useSyncExternalStore(subscribeAttribution, getExportAttribution);
+  // Signed in, the fields wait for the account's value to be read (v0.23.2, design review -06).
+  const editable = useSyncExternalStore(subscribeAttribution, isAttributionEditable);
   const fieldId = useId();
   const nameId = `${fieldId}-name`;
   const identifierId = `${fieldId}-identifier`;
@@ -80,6 +83,7 @@ export default function GlobalSettingsPanel() {
               name="exportAttributionName"
               type="text"
               value={attribution.name}
+              disabled={!editable}
               onChange={(e) => handleAttributionChange('name', e.target.value)}
               placeholder="e.g., Jane Smith"
               autoComplete="name"
@@ -95,6 +99,7 @@ export default function GlobalSettingsPanel() {
               name="exportAttributionIdentifier"
               type="text"
               value={attribution.identifier}
+              disabled={!editable}
               onChange={(e) => handleAttributionChange('identifier', e.target.value)}
               placeholder="e.g., student ID, email, or team name"
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-md text-sm focus:ring-blue-500 focus:border-blue-500"

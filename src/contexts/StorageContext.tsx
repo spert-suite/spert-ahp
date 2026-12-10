@@ -6,8 +6,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { LocalStorageAdapter } from '../storage/LocalStorageAdapter';
 import { FirestoreAdapter } from '../storage/FirestoreAdapter';
 import { isFirebaseAvailable } from '../lib/firebase';
-import { loadAccountAttribution } from '../account/attribution';
+import { attributionLoadedFor, loadAccountAttribution } from '../account/attribution';
 import { useAuth } from './AuthContext';
+import { sessionGeneration } from '../account/sessionEnd';
 import { AccountProvider } from './AccountContext';
 import type { ModelIndexEntry, StorageAdapter } from '../types/ahp';
 
@@ -38,6 +39,11 @@ export interface StorageContextType {
   /** The account's decisions as the first load read them from the server ([] until 'ready'). */
   accountEntries: readonly ModelIndexEntry[];
   retryAccountLoad: () => void;
+  /**
+   * A later list load of `adapter`, started in session `gen`, failed (K7, §9.4): the account is shown as unreachable and
+   * R3's retry runs. Nothing happens unless both are still current (v0.23.2, design review -07).
+   */
+  markUnreachable: (adapter: StorageAdapter, gen: number) => void;
 }
 
 export const StorageContext = createContext<StorageContextType | null>(null);
@@ -81,7 +87,6 @@ export function StorageProvider({ children }: { children: ReactNode }) {
         setResult({ uid, attempt, state: 'unreachable', entries: [] });
       },
     );
-    void loadAccountAttribution(uid);
     return () => {
       cancelled = true;
     };
@@ -89,6 +94,21 @@ export function StorageProvider({ children }: { children: ReactNode }) {
 
   const current = result && uid && result.uid === uid ? result : null;
   const accountLoad: AccountLoadState = !uid ? 'none' : current === null || current.attempt !== attempt ? 'loading' : current.state;
+
+  // Export Attribution: the account's value, read once per account once the account can be reached (-06). A retry of
+  // the list never reads it again, so a value being edited is never reset. Until it is read the field is the account's,
+  // empty and read-only, from the settle on (AuthContext's `beginAccountAttribution`, blind PR review -02).
+  useEffect(() => {
+    if (uid && accountLoad === 'ready' && attributionLoadedFor() !== uid) void loadAccountAttribution(uid);
+  }, [uid, accountLoad]);
+
+  const markUnreachable = useCallback(
+    (from: StorageAdapter, gen: number) => {
+      if (!uid || from !== adapter || gen !== sessionGeneration()) return;
+      setResult({ uid, attempt, state: 'unreachable', entries: [] });
+    },
+    [uid, adapter, attempt],
+  );
 
   // "‹Title› will keep trying" (§9.4).
   useEffect(() => {
@@ -109,6 +129,7 @@ export function StorageProvider({ children }: { children: ReactNode }) {
     accountLoad,
     accountEntries: accountLoad === 'ready' && current ? current.entries : [],
     retryAccountLoad,
+    markUnreachable,
   };
 
   return (

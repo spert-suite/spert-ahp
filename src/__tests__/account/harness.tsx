@@ -21,7 +21,7 @@ import { StorageProvider } from '../../contexts/StorageContext';
 import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { createCollaboratorDoc, createModelDoc, createResponseDoc, createStructureDoc } from '../../core/models/AHPModel';
 import { generateModelId } from '../../storage/importModel';
-import { resetTouchedForTests } from '../../account/records';
+import { forgetTouched } from '../../account/records';
 import { resetPendingWrites } from '../../account/pendingWrites';
 import { resetNoticeStateForTests } from '../../lib/appNotices';
 import { TOS_VERSION } from '../../lib/consent';
@@ -40,7 +40,7 @@ export function freshPage(): void {
   sessionStorage.clear();
   resetFake();
   resetAuth();
-  resetTouchedForTests();
+  forgetTouched();
   resetPendingWrites();
   resetNoticeStateForTests();
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -57,7 +57,7 @@ export async function seedBrowserDecision(title: string, author = 'user-local-1'
   await local.createModel(id, createModelDoc(title, `Goal of ${title}`, author), createStructureDoc());
   await local.addCollaborator(id, createCollaboratorDoc(author, 'owner', true));
   await local.createResponse(id, createResponseDoc(author));
-  resetTouchedForTests(); // made by an earlier page, not this one
+  forgetTouched(); // made by an earlier page, not this one
   return id;
 }
 

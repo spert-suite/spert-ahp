@@ -20,7 +20,7 @@ vi.mock('firebase/firestore', () => ({
 
 // Stub the Firebase module so `db` is non-null inside profileWrites.
 vi.mock('../firebase', () => ({
-  db: { __mock: true },
+  getDb: () => ({ __mock: true }),
 }));
 
 import { writeSpertahpProfile, writeSpertsuiteProfile } from '../profileWrites';

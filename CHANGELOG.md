@@ -1,5 +1,24 @@
 # SPERT® AHP — Changelog
 
+## v0.23.2 (December 10, 2026)
+
+Moving decisions into your account and signing out are safer when more than one tab, or more than one person, uses this browser.
+
+### Fixed
+- **A decision you change while its move into your account is finishing now stays in this browser,** with your change, instead of being removed.
+- **Two tabs can no longer move the same decision into your account twice.**
+- **The window that offers to move this browser's decisions opens by itself less often:** never for decisions someone else made here before you signed in, never for ones you chose not to be shown again, and the first-visit window at most once on this browser, after any invitation.
+- **Changes that hadn't reached your account when you signed out are never sent later by themselves.** They come back only as something you choose to move.
+- **“Keep them in this browser” now keeps every decision with changes that hadn't reached your account,** not only the open one, and is offered only when there is something it can keep. When some changes can't be kept, AHP says so.
+- **If your account can't be reached, the Decisions page says so and keeps trying,** every time the list is read, not only the first. Returning to Decisions shows “Loading…” until the list arrives.
+- **The “were moved from this browser” line now shows after every move that took decisions out of this browser,** not only when the list became empty.
+- **If you close the sign-in window, the Terms are asked for again at the next sign-in,** so the next person to use this browser always sees them.
+- **The ® in the account windows and on the error page now uses the suite's shared style.**
+
+### Notes
+- If an AHP tab has been open since before this release, reload it.
+- Internal: AHP brings its account code to the corrected account contract (version 5) and the suite's frame stylesheet version 5. Tests: 97 files and 821 tests before, 100 and 895 after. No dependency, Firestore rule or legal-document change. Exports carry the app version, now 0.23.2.
+
 ## v0.23.1 (December 6, 2026)
 
 The ® in the account windows now sits beside its word, at the size of the text.

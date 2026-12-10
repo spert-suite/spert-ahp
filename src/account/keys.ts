@@ -16,6 +16,7 @@
  * | `ahp/acct/dismissed/<uid>` | browser ids the person said not to show again for | yes |
  * | `ahp/acct/d10/<uid>` | D10's "shown" marker | yes |
  * | `ahp/acct/movedLine` | the signed-out "were moved" line (§7.4) | yes |
+ * | `ahp/acct/lock/<uid>` | the account lock's fallback timestamp where Web Locks are missing (v0.23.2, K3) | yes |
  */
 
 export const BOOT_KEY = 'ahp/acct/boot';
@@ -26,6 +27,12 @@ export const UPLOAD_PREFIX = 'ahp/acct/upload/';
 export const HELD_PREFIX = 'ahp/acct/held/';
 export const DISMISSED_PREFIX = 'ahp/acct/dismissed/';
 export const D10_PREFIX = 'ahp/acct/d10/';
+export const LOCK_PREFIX = 'ahp/acct/lock/';
+
+/** The account lock's fallback key (`lock.ts`), where the browser has no Web Locks. */
+export function lockFallbackKey(uid: string): string {
+  return `${LOCK_PREFIX}${uid}`;
+}
 
 /** Keys v0.22.0 and earlier wrote, identified and retired by the boot phase. */
 export const LEGACY_MODE_KEY = 'ahp/storageMode';
@@ -114,17 +121,36 @@ export function readOldMode(): OldMode | null {
  *   positive (a sign-in started, then the page closed) costs one bounded Restoring wait (contract §3.4, C4).
  * - The hint is written when an acceptance is present.
  *
- * Order: record, hint, marker, THEN delete. Two tabs booting together either see the marker or compute the same thing
- * from the same inputs. Nothing unidentified is touched (I1): only the four retired keys below are deleted.
+ * P8 (v0.23.2, Story Map's `account/boot.ts`): it never throws; the MARKER is written FIRST, then each record only where
+ * it is absent, so a second tab booting at the same moment, or a retried run, never changes what an earlier run
+ * recorded; if the marker cannot be written the run stops and the next load tries again. Nothing is deleted in the run
+ * that recorded: a LATER load (the marker present) deletes the four retired keys below, which are identified by then.
+ * Nothing unidentified is touched (I1).
  */
 export function runBootPhase(): void {
-  if (lsGet(BOOT_KEY) === '1') return;
-  const mode = lsGet(LEGACY_MODE_KEY);
-  const accepted = lsGet(ACCEPTANCE_KEY) !== null;
-  const old: OldMode = mode === 'cloud' ? 'cloud' : accepted ? 'local-signed-in' : 'local';
-  lsSet(OLD_MODE_KEY, old);
-  if (accepted) writeHint();
-  lsSet(BOOT_KEY, '1');
+  try {
+    if (localStorage.getItem(BOOT_KEY) !== null) {
+      removeRetiredKeys();
+      return;
+    }
+    const mode = localStorage.getItem(LEGACY_MODE_KEY);
+    const accepted = localStorage.getItem(ACCEPTANCE_KEY) !== null;
+    localStorage.setItem(BOOT_KEY, '1');
+    const old: OldMode = mode === 'cloud' ? 'cloud' : accepted ? 'local-signed-in' : 'local';
+    setIfAbsent(OLD_MODE_KEY, old);
+    if (accepted) setIfAbsent(HINT_KEY, '1');
+  } catch (e) {
+    console.error('[spert-account] boot phase failed; it runs again on the next load', e);
+  }
+}
+
+/** Writes `value` at `key` only when the key is absent (P8). */
+function setIfAbsent(key: string, value: string): void {
+  if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+}
+
+/** A load after the recording one: the retired keys v0.22.0 wrote, identified by then, go (P8). */
+function removeRetiredKeys(): void {
   lsRemove(LEGACY_MODE_KEY);
   lsRemove(LEGACY_HAS_UPLOADED_KEY);
   // v0.22.0's pre-popup flag: no popup is open at boot, so a leftover 'true' is a sign-in that never finished.

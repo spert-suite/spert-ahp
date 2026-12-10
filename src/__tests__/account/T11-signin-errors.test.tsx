@@ -62,6 +62,28 @@ describe('T11: the sign-in errors, one hook for both places', () => {
     );
   });
 
+  for (const outcome of ['closed', 'failed'] as const) {
+    it(`D22 (v0.23.2, blind PR review -05): the Terms ticked, then the popup ${outcome}: the next sign-in asks again (§6.1)`, async () => {
+      seedAdopted('local');
+      mountApp();
+      await flush();
+      authState.nextPopup = outcome === 'closed' ? null : { code: 'auth/network-request-failed' };
+      fireEvent.click(chip());
+      await act(async () => fireEvent.click(within(accountDialog()!).getByRole('button', { name: 'Sign in with Google' })));
+      const terms = screen.getByRole('dialog', { name: 'Enable Cloud Storage' });
+      fireEvent.click(within(terms).getByRole('checkbox'));
+      await act(async () => fireEvent.click(within(terms).getByRole('button', { name: 'Enable Cloud Storage' })));
+      await flush();
+      expect(authState.popups.length).toBe(1); // the premise: the tick opened the popup
+      expect(chip().getAttribute('aria-label')).toBe('Sign in'); // and it signed no one in
+      expect(localStorage.getItem('ahp/tos-accepted-version')).toBeNull();
+      authState.nextPopup = { user: { uid: 'ben', email: 'ben@example.com', displayName: 'Ben', providerData: [{ providerId: 'google.com' }] } };
+      await act(async () => fireEvent.click(within(accountDialog()!).getByRole('button', { name: 'Sign in with Google' })));
+      expect(screen.getByRole('dialog', { name: 'Enable Cloud Storage' })).toBeTruthy();
+      expect(authState.popups.length).toBe(1); // the popup waits for the Terms
+    });
+  }
+
   it('the invitation banner shows it too (until v0.22.0 it swallowed every error)', async () => {
     seedAdopted('local');
     localStorage.setItem('ahp/tos-accepted-version', '10-26-2026');

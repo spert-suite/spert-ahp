@@ -21,12 +21,14 @@ export function authValue(overrides: Partial<AuthContextType> = {}): AuthContext
     setupFailed: false,
     clearSetupFailed: () => {},
     signOutByChoice: async () => 'done',
+    unsent: null,
     resolveUnsent: async () => {},
     signingOut: false,
     notice: null,
     dismissNotice: () => {},
     announcement: '',
     interactiveSignIns: 0,
+    settledByRestoreWithHint: false,
     ...overrides,
   };
 }
@@ -42,6 +44,7 @@ export function storageValue(adapter: StorageAdapter, overrides: Partial<Storage
     accountLoad: 'none',
     accountEntries: [],
     retryAccountLoad: () => {},
+    markUnreachable: () => {},
     ...overrides,
   };
 }

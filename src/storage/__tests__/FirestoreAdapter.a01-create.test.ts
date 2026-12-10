@@ -41,7 +41,7 @@ vi.mock('firebase/firestore', () => ({
   runTransaction: vi.fn(),
 }));
 
-vi.mock('../../lib/firebase', () => ({ db: { __mock: true } }));
+vi.mock('../../lib/firebase', () => ({ getDb: () => ({ __mock: true }) }));
 
 vi.mock('../../lib/callables', () => ({
   callRevokeInvite: vi.fn(),

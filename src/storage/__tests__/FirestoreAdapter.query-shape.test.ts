@@ -43,13 +43,15 @@ vi.mock('firebase/firestore', () => ({
   query: (...args: Parameters<typeof queryMock>) => queryMock(...args),
   where: (...args: Parameters<typeof whereMock>) => whereMock(...args),
   getDocs: (...args: Parameters<typeof getDocsMock>) => getDocsMock(...args),
+  // v0.23.2 (K7): the app's listModels reads from the server; the query must carry the same membership filter.
+  getDocsFromServer: (...args: Parameters<typeof getDocsMock>) => getDocsMock(...args),
   onSnapshot: vi.fn(),
   writeBatch: vi.fn(() => ({ update: vi.fn(), commit: vi.fn() })),
   runTransaction: vi.fn(),
 }));
 
 vi.mock('../../lib/firebase', () => ({
-  db: { __mock: true },
+  getDb: () => ({ __mock: true }),
 }));
 
 vi.mock('../../lib/callables', () => ({

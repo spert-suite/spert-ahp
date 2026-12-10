@@ -31,7 +31,7 @@ vi.mock('firebase/auth', () => ({
 
 vi.mock('../lib/firebase', () => ({
   auth: { __mock: true },
-  db: null,
+  getDb: () => null,
   functions: { __mock: true },
   isFirebaseAvailable: true,
   INVITE_CLAIM_SETTLED_EVENT: 'spert:invite-claim-settled',

@@ -18,13 +18,13 @@ import {
   runTransaction,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { getDb } from '../lib/firebase';
 import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/callables';
 import { createResponseDoc } from '../core/models/AHPModel';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
-import { trackWrite, type WriteIntent } from '../account/pendingWrites';
-import { currentUid } from '../account/session';
+import { trackWrite, type WriteMeta } from '../account/pendingWrites';
+import { guardWrite } from '../account/session';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import {
   serializeSynthesisForFirestore,
@@ -160,6 +160,7 @@ const _relationHolds: [_MissingFromFirestoreModelDoc] extends [never]
 void _relationHolds;
 
 function requireDb() {
+  const db = getDb();
   if (!db) throw new Error('FirestoreAdapter: Firestore is not initialized (missing VITE_FIREBASE_* env vars)');
   return db;
 }
@@ -858,7 +859,7 @@ class FirestoreAdapterCore implements StorageAdapter {
   // ─── Subscriptions ─────────────────────────────────────────
 
   subscribeModel(modelId: string, callback: (data: unknown) => void): () => void {
-    if (!db) return () => {};
+    if (!getDb()) return () => {};
     return onSnapshot(
       docRef(modelId),
       (snap) => {
@@ -901,7 +902,7 @@ class FirestoreAdapterCore implements StorageAdapter {
    * Uses the deployed (inviterUid, modelId, createdAt) composite index.
    */
   async listPendingInvites(modelId: string): Promise<PendingInvite[]> {
-    if (!db) return [];
+    if (!getDb()) return [];
     const q = query(
       collection(requireDb(), 'spertsuite_invitations'),
       where('inviterUid', '==', this.uid),
@@ -1029,64 +1030,95 @@ function mapToPendingInvite(
  *  - the WRITE GUARD: it refuses (`spert/wrong-user`) when Firebase's signed-in user is not this adapter's uid, so a
  *    change of person or a sign-out elsewhere can never send one person's edit under another's session, or under none
  *    (ACCOUNT-CONTRACT §6.2, §8.3). The edit stays unconfirmed, so it can be held for its own account;
- *  - TRACKING: the write is registered with an intent that re-applies it to a snapshot of the decision, so a sign-out
- *    can wait for it (§8.1) and hold it if it never lands (I9).
+ *  - TRACKING: the write is registered with its kind (account/pendingWrites.ts's table, v0.23.2): an edit with an intent
+ *    that re-applies it, a create or replace with its own content, the rest as writes that cannot be held. A sign-out
+ *    waits for them (§8.1), holds what can be held (I9, K8) and names the rest with the lost-changes line.
+ * Two writes are guarded but never registered: the move's create (`createUploaded`) and `createResponse`.
  */
 export class FirestoreAdapter extends FirestoreAdapterCore {
-  private w<T>(intent: WriteIntent | null, run: () => Promise<T>): Promise<T> {
-    return trackWrite(intent, () => {
-      const cur = currentUid();
-      if (cur !== undefined && cur !== this.uid) {
-        return Promise.reject(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
-      }
-      return run();
-    });
+  /**
+   * Every list load while signed in reads FROM THE SERVER (K7, §9.4; v0.23.2): `memoryLocalCache` keeps the last-read
+   * list under its LRU collector, so an offline `getDocs` would show a stale list as the account's. A failure rejects,
+   * and the Decisions page shows §9.4's message. (`computeNextOrder` and `reorderModels`' membership filter stay
+   * `getDocs`: neither is shown, and a cache answer lets an offline create or reorder queue.)
+   */
+  override listModels(): Promise<ModelIndexEntry[]> {
+    return this.listModelsFromServer();
+  }
+
+  /** The write guard alone (§6.2, §8.3). */
+  private guard<T>(run: () => Promise<T>): Promise<T> {
+    return guardWrite(this.uid, run);
+  }
+
+  /** The guard, and the write registered with its kind (v0.23.2, K8: account/pendingWrites.ts's table). */
+  private w<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T> {
+    return trackWrite(meta, () => this.guard(run));
   }
 
   override createModel(modelId: string, metaDoc: ModelDoc, structureDoc: StructureDoc): Promise<void> {
-    return this.w(null, () => super.createModel(modelId, metaDoc, structureDoc));
+    const base: AHPExportBundle = {
+      meta: metaDoc,
+      structure: structureDoc,
+      collaborators: [{ userId: metaDoc.createdBy, role: 'owner', isVoting: true }],
+      responses: {},
+      synthesis: null,
+    };
+    return this.w({ kind: 'create', modelId, base }, () => super.createModel(modelId, metaDoc, structureDoc));
   }
   override createModelFromBundle(modelId: string, bundle: AHPExportBundle): Promise<void> {
-    return this.w(null, () => super.createModelFromBundle(modelId, bundle));
+    return this.w({ kind: 'create', modelId, base: bundle }, () => super.createModelFromBundle(modelId, bundle));
+  }
+  /**
+   * The upload's create (ACCT26 §7.4, D9; v0.23.2, design review -03): guarded like every write, but NOT registered. Its
+   * retry is its upload record (I7), so a sign-out never holds it as unsent changes, which a later move would turn into
+   * a second account item.
+   */
+  createUploaded(modelId: string, bundle: AHPExportBundle): Promise<void> {
+    return this.guard(() => super.createModelFromBundle(modelId, bundle));
   }
   override replaceModelFromBundle(existingModelId: string, bundle: AHPExportBundle): Promise<void> {
-    return this.w(null, () => super.replaceModelFromBundle(existingModelId, bundle));
+    return this.w({ kind: 'replace', modelId: existingModelId, base: bundle }, () =>
+      super.replaceModelFromBundle(existingModelId, bundle),
+    );
   }
   override updateModel(modelId: string, partialMeta: Partial<ModelDoc>): Promise<void> {
     return this.w(
-      { modelId, apply: (b) => ({ ...b, meta: { ...b.meta, ...partialMeta } }) },
+      { kind: 'edit', modelId, apply: (b) => ({ ...b, meta: { ...b.meta, ...partialMeta } }) },
       () => super.updateModel(modelId, partialMeta),
     );
   }
   override deleteModel(modelId: string): Promise<void> {
-    return this.w(null, () => super.deleteModel(modelId));
+    return this.w({ kind: 'delete', modelId }, () => super.deleteModel(modelId));
   }
   override reorderModels(orderedIds: string[]): Promise<void> {
-    return this.w(null, () => super.reorderModels(orderedIds));
+    return this.w({ kind: 'reorder' }, () => super.reorderModels(orderedIds));
   }
   override updateStructure(modelId: string, structureDoc: StructureDoc): Promise<void> {
-    return this.w({ modelId, apply: (b) => ({ ...b, structure: structureDoc }) }, () =>
+    return this.w({ kind: 'edit', modelId, apply: (b) => ({ ...b, structure: structureDoc }) }, () =>
       super.updateStructure(modelId, structureDoc),
     );
   }
   override addCollaborator(modelId: string, collaboratorDoc: CollaboratorDoc): Promise<void> {
-    return this.w(null, () => super.addCollaborator(modelId, collaboratorDoc));
+    return this.w({ kind: 'member', modelId }, () => super.addCollaborator(modelId, collaboratorDoc));
   }
   override updateCollaborator(modelId: string, userId: string, partial: Partial<CollaboratorDoc>): Promise<void> {
-    return this.w(null, () => super.updateCollaborator(modelId, userId, partial));
+    return this.w({ kind: 'member', modelId }, () => super.updateCollaborator(modelId, userId, partial));
   }
   override removeCollaborator(modelId: string, userId: string): Promise<void> {
-    return this.w(null, () => super.removeCollaborator(modelId, userId));
+    return this.w({ kind: 'member', modelId }, () => super.removeCollaborator(modelId, userId));
   }
   override leaveModel(modelId: string): Promise<void> {
-    return this.w(null, () => super.leaveModel(modelId));
+    return this.w({ kind: 'leave', modelId }, () => super.leaveModel(modelId));
   }
+  /** Guarded, not registered: an empty response holds no work, and the app recreates it whenever it is missing. */
   override createResponse(modelId: string, responseDoc: ResponseDoc): Promise<void> {
-    return this.w(null, () => super.createResponse(modelId, responseDoc));
+    return this.guard(() => super.createResponse(modelId, responseDoc));
   }
   override updateResponse(modelId: string, userId: string, partial: Partial<ResponseDoc>): Promise<void> {
     return this.w(
       {
+        kind: 'edit',
         modelId,
         apply: (b) => {
           const cur = b.responses[userId];
@@ -1099,6 +1131,7 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
   override saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap): Promise<void> {
     return this.w(
       {
+        kind: 'edit',
         modelId,
         apply: (b) => {
           const cur = b.responses[userId];
@@ -1120,6 +1153,6 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
     );
   }
   override saveSynthesis(modelId: string, synthesisId: string, docs: Partial<SynthesisBundle>): Promise<void> {
-    return this.w(null, () => super.saveSynthesis(modelId, synthesisId, docs));
+    return this.w({ kind: 'synthesis', modelId }, () => super.saveSynthesis(modelId, synthesisId, docs));
   }
 }

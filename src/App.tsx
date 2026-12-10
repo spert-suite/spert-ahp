@@ -128,6 +128,8 @@ export default function App() {
         }
         return (
           <DashboardPanel
+            // A new list for each place (v0.23.2): signed in, the page starts from its own server read (K7, -04).
+            key={mode}
             ahpState={ahpState}
             userId={userId}
             onDecisionOpened={() => setActivePage('Decision')}
