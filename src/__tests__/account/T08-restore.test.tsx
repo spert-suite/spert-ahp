@@ -16,7 +16,7 @@ vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authMod
 vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
 vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
 
-import { chip, emitAuth, flush, freshPage, h1, makeUser, mountApp, openTile, seedAccountDecision, seedAcceptance, seedAdopted, seedBrowserDecision, tileTitles } from './harness';
+import { chip, emitAuth, flush, freshPage, h1, makeUser, mountApp, openTile, seedAccountDecision, seedAcceptance, seedAdopted, seedBrowserDecision, signInInteractive, tileTitles } from './harness';
 import { fake, releaseUsersRead } from '../fakes/fakeFirestore';
 import { RESTORE_TIMEOUT_MS } from '../../contexts/AuthContext';
 
@@ -81,5 +81,36 @@ describe('T8: the wrong list is never shown first (I10)', () => {
       await vi.advanceTimersByTimeAsync(10);
     });
     expect(chip().getAttribute('aria-label')).toBe('Sign in');
+  });
+
+  it('C1 (v0.23.2): a restore the person ends during a slow Terms read never settles afterwards', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    seedAdopted('cloud');
+    seedAccountDecision('acct-1', 'Account decision', 'ana');
+    seedAcceptance('ana');
+    localStorage.setItem('ahp/acct/hint', '1');
+    fake.holdUsersReads = true; // the Terms read is in flight when the person gives up
+    mountApp();
+    await act(async () => {
+      emitAuth(makeUser('ana'));
+      await vi.advanceTimersByTimeAsync(RESTORE_TIMEOUT_MS + 10);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue without signing in' }));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await act(async () => {
+      releaseUsersRead(); // the read answers late: "current"
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(chip().getAttribute('aria-label')).toBe('Sign in');
+    expect(localStorage.getItem('ahp/acct/hint')).toBeNull();
+    expect(localStorage.getItem('ahp/tos-accepted-version')).toBeNull();
+    expect(screen.queryByText('Account decision')).toBeNull();
+    // The handler is not stuck: the next sign-in in this tab settles.
+    vi.useRealTimers();
+    fake.holdUsersReads = false;
+    await signInInteractive(makeUser('ana'));
+    expect(chip().getAttribute('aria-label')).toMatch(/^Signed in as /);
   });
 });

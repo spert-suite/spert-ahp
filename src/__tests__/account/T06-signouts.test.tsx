@@ -20,6 +20,7 @@ import { emitAuth, chip, flush, freshPage, makeUser, mountApp, openTile, restore
 import { fake, seedDoc } from '../fakes/fakeFirestore';
 import { signedOutAnnouncement, signedOutElsewhereNotice, termsSignOutNotice } from '../../lib/spert-account';
 import { AHP_WORDS } from '../../account/words';
+import { INVITE_SESSION_KEY } from '../../lib/captureInviteTokenFromUrl';
 
 beforeEach(freshPage);
 afterEach(() => vi.unstubAllGlobals());
@@ -109,5 +110,50 @@ describe('T6: the kinds of sign-out', () => {
     expect(screen.queryByText(ELSEWHERE)).toBeNull();
     expect(screen.queryByText(TERMS)).toBeNull();
     cleanup();
+  });
+});
+
+describe('T6 (v0.23.2): the Firestore instance ends before the hint and acceptance go, and before the next person reads (P2, -06)', () => {
+  /** Every localStorage removal, into the fake's event log, so its order against `end#n` can be read. */
+  function logRemovals(): void {
+    const original = Storage.prototype.removeItem;
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key: string) {
+      fake.events.push(`remove ${key}`);
+      return original.call(this, key);
+    });
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a sign-out by choice: the instance ends before the acceptance and the hint are removed', async () => {
+    await signedIn();
+    logRemovals();
+    fake.events = [];
+    await signOutViaDialog();
+    const ended = fake.events.findIndex((e) => e.startsWith('end#'));
+    expect(ended).toBeGreaterThanOrEqual(0);
+    expect(fake.events.indexOf('remove ahp/tos-accepted-version')).toBeGreaterThan(ended);
+    expect(fake.events.indexOf('remove ahp/acct/hint')).toBeGreaterThan(ended);
+  });
+
+  it('a change of person: the first person’s instance ends before the second person’s first read', async () => {
+    await signedIn('ana');
+    fake.events = [];
+    await act(async () => emitAuth(makeUser('ben')));
+    await flush();
+    const ended = fake.events.find((e) => e.startsWith('end#'));
+    expect(ended).toBeDefined();
+    const endedN = Number(ended!.slice(4));
+    const reads = fake.events.filter((e) => e.startsWith('get ') || e.startsWith('list '));
+    expect(reads.length).toBeGreaterThan(0);
+    expect(fake.events.indexOf(ended!)).toBeLessThan(fake.events.indexOf(reads[0]!));
+    for (const r of reads) expect(Number(r.split('#')[1])).toBeGreaterThan(endedN);
+  });
+
+  it('m20 (Story Map review -05): a sign-out by choice clears the invitation token', async () => {
+    await signedIn();
+    sessionStorage.setItem(INVITE_SESSION_KEY, 'tok-1');
+    expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBe('tok-1'); // control: present before
+    await signOutViaDialog();
+    expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBeNull();
   });
 });

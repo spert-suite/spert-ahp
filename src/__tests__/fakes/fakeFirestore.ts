@@ -32,6 +32,8 @@ export interface FakeState {
   log: string[];
   /** Hold every `getDoc` of a `users/*` path until `releaseUsersRead()` (an asynchronous Terms check, T8). */
   holdUsersReads: boolean;
+  /** v0.23.2, for order assertions: `end#<n>` when instance n ends, `get <path>#<n>` and `list <path>#<n>` per read. */
+  events: string[];
 }
 
 export const fake: FakeState = {
@@ -41,6 +43,7 @@ export const fake: FakeState = {
   writes: 'ok',
   log: [],
   holdUsersReads: false,
+  events: [],
 };
 
 let heldUserReads: (() => void)[] = [];
@@ -97,6 +100,7 @@ export function resetFake(): void {
   fake.writes = 'ok';
   fake.log = [];
   fake.holdUsersReads = false;
+  fake.events = [];
   heldUserReads = [];
   current = newDb();
   inFlight.clear();
@@ -290,6 +294,7 @@ export const firestoreModule = {
   /** Ends `db`: reads in flight reject `aborted`; writes in flight never settle (R7 M3); later calls are refused. */
   async terminate(db: FakeDb): Promise<void> {
     db.ended = true;
+    fake.events.push(`end#${db.n}`);
     const waiting = inFlight.get(db) ?? [];
     inFlight.delete(db);
     waiting.forEach((reject) => reject(aborted()));
@@ -297,6 +302,7 @@ export const firestoreModule = {
 
   async getDoc(ref: DocRef) {
     live(ref.db);
+    fake.events.push(`get ${ref.path}#${(ref.db ?? current).n}`);
     if (fake.offline) throw unavailable();
     if (fake.holdUsersReads && ref.col === 'users') {
       const db = ref.db ?? current;
@@ -318,7 +324,9 @@ export const firestoreModule = {
     return readQuery(q);
   },
   async getDocsFromServer(q: Query | ColRef) {
-    live((q.kind === 'query' ? q.col : q).db);
+    const col = q.kind === 'query' ? q.col : q;
+    live(col.db);
+    fake.events.push(`list ${col.path}#${(col.db ?? current).n}`);
     if (fake.offline) throw unavailable();
     return readQuery(q);
   },

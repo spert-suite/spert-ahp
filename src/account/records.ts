@@ -65,6 +65,10 @@ export function fingerprint(browserId: string): string {
 }
 
 // ── Items touched in this page while signed out (§7.2: "probably the person's") ────────────────────────────────
+//
+// Page memory. The page forgets it at every sign-out of every kind (the shared steps) and at every signed-in settle once
+// the offer has read it (v0.23.2; contract §7.2, Story Map's blind PR review -01): otherwise, on a shared computer, the
+// next person to sign in in this tab would get the offer opened by itself for the previous person's decisions.
 
 const touched = new Set<string>();
 
@@ -74,8 +78,8 @@ export function markTouched(browserId: string): void {
 export function touchedThisPage(): ReadonlySet<string> {
   return touched;
 }
-/** Test seam: a fresh page. */
-export function resetTouchedForTests(): void {
+/** The page forgets what it saw touched (§7.2, -01). Called by the shared steps and after a settle reads it. */
+export function forgetTouched(): void {
   touched.clear();
 }
 

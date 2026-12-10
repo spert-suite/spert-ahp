@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, OAuthProvider, GoogleAuthProvider, type User } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, getDb, isFirebaseAvailable } from '../lib/firebase';
+import { auth, getDb, isFirebaseAvailable, replaceFirestoreInstance } from '../lib/firebase';
 import { claimPendingInvitationsAndNotify } from '../lib/claimPendingInvitations';
 import { clearPendingInviteToken } from '../lib/captureInviteTokenFromUrl';
 import { writeSpertahpProfile, writeSpertsuiteProfile } from '../lib/profileWrites';
@@ -31,7 +31,8 @@ import {
   settlePendingWrites,
   snapshotOpenDecision,
 } from '../account/pendingWrites';
-import { mintHeldId, putHeld } from '../account/records';
+import { forgetTouched, mintHeldId, putHeld } from '../account/records';
+import { endSession, sessionGeneration } from '../account/sessionEnd';
 import { setCurrentUidSource } from '../account/session';
 import { forgetAccountAttribution } from '../account/attribution';
 import { AHP_WORDS } from '../account/words';
@@ -120,15 +121,16 @@ async function writeConsentRecord(user: User): Promise<void> {
   else if (snap.data()['tosVersion'] !== TOS_VERSION) await setDoc(userRef, base, { merge: true });
 }
 
-/** true: current. false: missing or outdated. A read that fails lets the person through (O8). */
+/**
+ * true: current. false: missing or outdated. A read that fails lets the person through (O8), and so does a read ended by
+ * a sign-out (`aborted`). It stores nothing: the caller stores the acceptance, and only while its session is current (C1).
+ */
 async function checkReturningUserConsent(user: User): Promise<boolean> {
   const db = getDb();
   if (!db) return true;
   try {
     const snap = await getDoc(doc(db, 'users', user.uid));
-    if (!snap.exists() || snap.data()['tosVersion'] !== TOS_VERSION) return false;
-    recordLocalAcceptance();
-    return true;
+    return snap.exists() && snap.data()['tosVersion'] === TOS_VERSION;
   } catch (err) {
     console.error('Failed to check consent record:', (err as { code?: string }).code ?? 'unknown');
     return true;
@@ -162,13 +164,23 @@ function holdUnsent(uid: string): boolean {
   return true;
 }
 
-/** §8's shared steps 1, 3, 4, 5 and 6 (AHP has no Connect AI, step 2). Idempotent. */
+/**
+ * §8's shared steps, in Story Map's order (`account/session.ts`, v0.62.0), idempotent. First the session ends
+ * (`sessionEnd.ts`): every locked step waiting on the network gives up, and a sign-in handler that started before now
+ * stops after its read (C1); the page forgets what it saw touched while signed out (§7.2). Then: (1) listeners; (2) AHP
+ * has no Connect AI; the pending writes are forgotten (callers hold first) and the Firestore instance is replaced (P2:
+ * a write still queued for this person is never sent if they sign in again in this page), BEFORE steps 3-5, none of
+ * which needs the old instance; (3) the account's data held in the page; (4) the hint and the acceptance; (5) `signOut`.
+ */
 async function sharedSteps(opts: { signOut: boolean; keepHintAndAcceptance?: boolean }): Promise<void> {
+  endSession();
+  forgetTouched();
   bumpSynthesisGeneration();
   goToCollection(); // closes the open decision: its listener stops (1), and the page is the collection screen (6)
   await runSignOutCleanup();
-  forgetAccountAttribution(); // (3) AHP's only account data held in the page
   resetPendingWrites();
+  await replaceFirestoreInstance();
+  forgetAccountAttribution(); // (3) AHP's only account data held in the page
   if (!opts.keepHintAndAcceptance) {
     removeHint(); // (4)
     clearLocalConsent();
@@ -257,9 +269,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('restoring');
   }, []);
 
-  /** The Terms check (§9.1). 'signedOut' when it ended the session (§8.2). */
+  /**
+   * The Terms check (§9.1). 'signedOut' when it ended the session (§8.2). 'ended' when the session that started it ended
+   * during its read (C1: the person chose "Continue without signing in", or a sign-out came from elsewhere): nothing is
+   * stored and nothing settles. This is the handler's only await after `gen` is taken, so it is the one check site.
+   */
   const termsCheck = useCallback(
-    async (u: User, interactive: boolean): Promise<'local' | 'read' | 'pending' | 'signedOut'> => {
+    async (u: User, interactive: boolean, gen: number): Promise<'local' | 'read' | 'pending' | 'signedOut' | 'ended'> => {
       if (interactive) {
         recordLocalAcceptance();
         writeAcceptance(u);
@@ -267,7 +283,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (pendingAcceptanceWriteFor(u.uid)) return 'pending';
       if (hasAcceptedCurrentTos()) return 'local';
-      if (await checkReturningUserConsent(u)) return 'read';
+      const current = await checkReturningUserConsent(u);
+      if (sessionGeneration() !== gen) return 'ended';
+      if (current) {
+        recordLocalAcceptance();
+        return 'read';
+      }
       // §8.2: the Terms changed. Held where the session still allows; the notice says so.
       lastUserRef.current = u;
       reasonRef.current = 'terms';
@@ -322,8 +343,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       continuedWithoutRef.current = false;
       const prev = lastUserRef.current;
       if (prev && prev.uid !== u.uid) await onPersonChange(prev.uid);
-      const terms = await termsCheck(u, interactive);
-      if (terms !== 'signedOut') settleSignedIn(u, interactive, terms);
+      // C1 (design review -02): taken AFTER the change of person, whose shared steps end the first person's session.
+      const gen = sessionGeneration();
+      const terms = await termsCheck(u, interactive, gen);
+      if (terms !== 'signedOut' && terms !== 'ended') settleSignedIn(u, interactive, terms);
     },
     [onNullEvent, onPersonChange, termsCheck, settleSignedIn],
   );
