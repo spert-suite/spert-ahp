@@ -21,6 +21,7 @@ export function authValue(overrides: Partial<AuthContextType> = {}): AuthContext
     setupFailed: false,
     clearSetupFailed: () => {},
     signOutByChoice: async () => 'done',
+    unsent: null,
     resolveUnsent: async () => {},
     signingOut: false,
     notice: null,

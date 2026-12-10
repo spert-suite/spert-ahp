@@ -6,6 +6,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { getDb } from '../lib/firebase';
 import { registerFlushParticipant, trackWrite } from './pendingWrites';
 import { lsGet, lsSet } from './keys';
+import { guardWrite } from './session';
 
 /**
  * Export Attribution (D15a, ACCOUNT-CONTRACT §3.1): the account's while signed in, the browser's own while signed out.
@@ -75,17 +76,25 @@ export function getExportAttribution(): ExportAttribution {
 }
 
 /**
- * Signing in: read the account's value into memory, once per account (v0.23.2, design review -06). A load for the same
- * account never resets what was read; a failed read leaves the value empty and NOT loaded, so the field stays read-only
- * and nothing is written until a later load succeeds (exports carry none meanwhile).
+ * The session settles signed in (v0.23.2, blind PR review -02): from this moment the attribution is the account's,
+ * empty and read-only until its read succeeds. The browser's own value is never shown or written while signed in, even
+ * while the account is loading or unreachable (§3.1, I4). The same account again changes nothing.
+ */
+export function beginAccountAttribution(uid: string): void {
+  if (accountUid === uid) return;
+  accountUid = uid;
+  accountValue = EMPTY;
+  loadedFor = null;
+  emit();
+}
+
+/**
+ * Read the account's value into memory, once per account (v0.23.2, design review -06), once the account can be reached.
+ * A load for the same account never resets what was read; a failed read leaves the value empty and NOT loaded, so the
+ * field stays read-only and nothing is written until a later load succeeds (exports carry none meanwhile).
  */
 export async function loadAccountAttribution(uid: string): Promise<void> {
-  if (accountUid !== uid) {
-    accountUid = uid;
-    accountValue = EMPTY;
-    loadedFor = null;
-    emit();
-  }
+  beginAccountAttribution(uid);
   const db = getDb();
   if (!db || loadedFor === uid) return;
   try {
@@ -136,8 +145,9 @@ export function flushAttributionWrite(): void {
   if (!uid || !db) return;
   const value = accountValue;
   // Registered (K8): a sign-out waits for it, and names it lost if it never lands. Whole-value, so a later one supersedes.
+  // Guarded (-04): under any other session it is refused and never sent.
   void trackWrite({ kind: 'attribution' }, () =>
-    setDoc(doc(db, 'spertahp_settings', uid), { [ATTRIBUTION_FIELD]: value }, { merge: true }),
+    guardWrite(uid, () => setDoc(doc(db, 'spertahp_settings', uid), { [ATTRIBUTION_FIELD]: value }, { merge: true })),
   ).catch((err: unknown) =>
     console.error('[spert-account] attribution write failed:', (err as { code?: string }).code ?? 'unknown'),
   );

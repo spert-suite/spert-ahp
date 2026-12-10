@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef } from 'react';
 import { useAuth, type UnsentQuestion as Question } from '../../contexts/AuthContext';
 import { useAccount } from '../../contexts/accountContextValue';
 import { countable } from '../../account/upload';
@@ -116,10 +116,9 @@ function ProviderButton({
  * opens.
  */
 export default function AccountDialog() {
-  const { status, user, firebaseAvailable, setupFailed, signOutByChoice, resolveUnsent, signingOut } = useAuth();
+  const { status, user, firebaseAvailable, setupFailed, signOutByChoice, unsent: asking, resolveUnsent, signingOut } = useAuth();
   const { dialogOpen, closeAccountDialog, candidates, openUpload } = useAccount();
   const { error, busy, signIn } = useSignIn();
-  const [asking, setAsking] = useState<Question | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
@@ -130,13 +129,11 @@ export default function AccountDialog() {
   if (!dialogOpen || status === 'restoring') return null;
 
   const handleSignOut = async () => {
-    const r = await signOutByChoice();
-    if (r !== 'done') setAsking(r);
-    else closeAccountDialog();
+    // 'asked': the question is the provider's (`unsent`), so a session that ends elsewhere meanwhile closes it (-01).
+    if ((await signOutByChoice()) === 'done') closeAccountDialog();
   };
 
   const choose = async (c: 'stay' | 'keep' | 'anyway') => {
-    setAsking(null);
     await resolveUnsent(c);
     if (c !== 'stay') closeAccountDialog();
   };

@@ -15,7 +15,7 @@ vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authMod
 vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
 vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
 
-import { flush, freshPage, makeUser, mountApp, seedAcceptance, seedAdopted, signInInteractive, signOutViaDialog, snapshotStorage } from './harness';
+import { emitAuth, flush, freshPage, makeUser, mountApp, seedAcceptance, seedAdopted, signInInteractive, signOutViaDialog, snapshotStorage } from './harness';
 import { fake, readDoc, seedDoc } from '../fakes/fakeFirestore';
 import { forgetAccountAttribution, getExportAttribution, isAttributionEditable, loadAccountAttribution, setExportAttribution } from '../../account/attribution';
 
@@ -100,3 +100,72 @@ describe('Export Attribution is read once per account, and never overwritten bef
     forgetAccountAttribution();
   });
 });
+
+describe('Export Attribution through the app’s wiring (v0.23.2, blind PR review -02 and -04)', () => {
+  // Ported from Rev-ACCT-AHPPR-C's revc-02: signed in while the account cannot be reached, Settings shows the account's
+  // attribution (empty, read-only), never this browser's, and typing writes neither.
+  for (const offline of [true, false]) {
+    it(`-02: signed in, the account ${offline ? 'unreachable' : 'reachable (control)'}: Settings shows ${offline ? 'nothing, read-only' : 'the account’s value'}`, async () => {
+      forgetAccountAttribution();
+      seedAdopted('local');
+      localStorage.setItem('ahp/exportAttribution', JSON.stringify(BROWSER));
+      seedAcceptance('ana');
+      seedDoc('spertahp_settings/ana', { exportAttribution: { name: 'Account Ana', identifier: 'A-9' } });
+      mountApp();
+      await flush();
+      fake.offline = offline;
+      await signInInteractive(makeUser('ana'));
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await flush();
+      expect(document.body.textContent?.includes("Couldn't reach your account")).toBe(offline); // the premise
+      await goToSettings();
+      if (offline) {
+        expect(nameField().value).toBe('');
+        expect(nameField().disabled).toBe(true);
+      } else {
+        expect(nameField().value).toBe('Account Ana');
+        expect(nameField().disabled).toBe(false);
+      }
+      fireEvent.change(nameField(), { target: { value: 'Typed while signed in' } });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 700));
+      });
+      expect(JSON.parse(localStorage.getItem('ahp/exportAttribution')!)).toEqual(BROWSER);
+      if (offline) expect(getExportAttribution()).toEqual({ name: '', identifier: '' });
+      forgetAccountAttribution();
+    });
+  }
+
+  // Ported from revc-05: a change of person while ana's write waits out its pause. The write is refused by the guard
+  // (`spert/wrong-user`) and never sent under ben's session; before, only the rules refused it (permission-denied).
+  it('-04: a change of person never sends the first person’s attribution write under the second’s session', async () => {
+    forgetAccountAttribution();
+    seedAdopted('local');
+    seedAcceptance('ana');
+    seedAcceptance('ben');
+    mountApp();
+    await flush();
+    await signInInteractive(makeUser('ana'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await goToSettings();
+    const errs: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
+      errs.push(a.map(String).join(' '));
+    });
+    fireEvent.change(nameField(), { target: { value: 'Ana Ruiz' } }); // in its 600 ms pause
+    fake.log = [];
+    await act(async () => emitAuth(makeUser('ben')));
+    await flush();
+    spy.mockRestore();
+    const attr = errs.filter((e) => e.includes('attribution write failed'));
+    expect(attr).toEqual(['[spert-account] attribution write failed: spert/wrong-user']);
+    expect(readDoc('spertahp_settings/ana')).toBeUndefined();
+    expect(readDoc('spertahp_settings/ben')).toBeUndefined();
+    expect(decisionOrSettingsWritesFromLog()).toEqual([]);
+    forgetAccountAttribution();
+  });
+});
+
+function decisionOrSettingsWritesFromLog(): string[] {
+  return fake.log.filter((l) => l.includes('spertahp_settings/'));
+}

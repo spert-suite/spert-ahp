@@ -157,6 +157,17 @@ describe('T6 (v0.23.2): the Firestore instance ends before the hint and acceptan
     await signOutViaDialog();
     expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBeNull();
   });
+
+  it('-03 (v0.23.2, blind PR review M3): a change of person drops the first person’s invitation token (§6.2)', async () => {
+    await signedIn('ana');
+    seedAcceptance('ben');
+    sessionStorage.setItem(INVITE_SESSION_KEY, 'tok-ana');
+    expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBe('tok-ana'); // control: present before
+    await act(async () => emitAuth(makeUser('ben')));
+    await flush();
+    expect(chip().getAttribute('aria-label')).toMatch(/^Signed in as /); // ben settled
+    expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBeNull();
+  });
 });
 
 describe('T6 (v0.23.2): a pending acceptance write is for one Terms version (K6)', () => {

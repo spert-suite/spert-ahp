@@ -218,7 +218,8 @@ export function moveOne(uid: string, cloud: FirestoreAdapter, c: Candidate, loca
 /**
  * The result screen's Close (§7.4), under the lock. A `moved` browser item leaves this browser ONLY if it still matches
  * its record's fingerprint (R1); one edited since (in another tab during the move) stays, a candidate again. "Keep a
- * copy" keeps it as a `kept` copy with today's fingerprint; nothing is written back. Held changes always go (they are
+ * copy" keeps it as a `kept` copy with the fingerprint of what the move SENT (§7.4; v0.23.2, blind PR review -07), so
+ * a copy edited during the move differs from it and is a candidate again; nothing is written back. Held changes always go (they are
  * never edited). Adds the browser removals to the moved line (P3). Returns how many browser items left.
  */
 export function finishMoves(uid: string, keys: readonly string[], keepCopies: boolean): Promise<number> {
@@ -235,7 +236,7 @@ export function finishMoves(uid: string, keys: readonly string[], keepCopies: bo
       }
       const fp = fingerprint(key);
       if (keepCopies && fp !== '') {
-        putRecord(uid, key, { accountId: rec.accountId, at: rec.at, fp, state: 'kept' });
+        putRecord(uid, key, { accountId: rec.accountId, at: rec.at, fp: rec.fp, state: 'kept' });
         continue;
       }
       removeRecord(uid, key);

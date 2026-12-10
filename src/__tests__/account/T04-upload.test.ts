@@ -271,6 +271,18 @@ describe('T4: the move', () => {
     expect(ownedDocs()).toHaveLength(2);
   });
 
+  it('-07 (v0.23.2, blind PR review): "Keep a copy" after an edit during the move: the copy is a candidate again (§7.4)', async () => {
+    const id = await seedBrowserDecision('Laptop', LOCAL);
+    const cloud = new FirestoreAdapter(UID);
+    await moveOne(UID, cloud, cand(id), LOCAL);
+    const sent = getRecord(UID, id)?.fp;
+    await new LocalStorageAdapter().updateModel(id, { title: 'Laptop, edited in tab 2' }); // never reached the account
+    expect(fingerprint(id)).not.toBe(sent); // the premise: the copy differs from what the move sent
+    await finishMoves(UID, [id], true);
+    expect(getRecord(UID, id)).toMatchObject({ state: 'kept', fp: sent }); // the fingerprint of what the move sent
+    expect((await computeCandidates(UID, [])).map((c) => c.key)).toEqual([id]);
+  });
+
   it('the fake refuses a get of a missing decision: what makes "refused = absent" safe for an id this account minted', async () => {
     await expect(new FirestoreAdapter(UID).getModel('never-minted')).rejects.toMatchObject({ code: 'permission-denied' });
     seedDoc('spertahp_projects/theirs', { owner: 'ben', members: { ben: 'owner' } });

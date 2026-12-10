@@ -19,6 +19,7 @@ vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).fi
 import { chip, emitAuth, flush, freshPage, h1, makeUser, mountApp, openTile, seedAccountDecision, seedAcceptance, seedAdopted, seedBrowserDecision, signInInteractive, tileTitles } from './harness';
 import { fake, releaseUsersRead } from '../fakes/fakeFirestore';
 import { RESTORE_TIMEOUT_MS } from '../../contexts/AuthContext';
+import { INVITE_SESSION_KEY } from '../../lib/captureInviteTokenFromUrl';
 
 beforeEach(freshPage);
 afterEach(() => {
@@ -81,6 +82,24 @@ describe('T8: the wrong list is never shown first (I10)', () => {
       await vi.advanceTimersByTimeAsync(10);
     });
     expect(chip().getAttribute('aria-label')).toBe('Sign in');
+  });
+
+  it('-03 (v0.23.2, blind PR review M1): "Continue without signing in" keeps the invitation token (§9.1, §10)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    seedAdopted('cloud');
+    localStorage.setItem('ahp/acct/hint', '1');
+    sessionStorage.setItem(INVITE_SESSION_KEY, 'tok-1');
+    mountApp();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RESTORE_TIMEOUT_MS + 10);
+    });
+    expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBe('tok-1'); // control: present before
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue without signing in' }));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(chip().getAttribute('aria-label')).toBe('Sign in'); // the choice ran: signed out
+    expect(sessionStorage.getItem(INVITE_SESSION_KEY)).toBe('tok-1');
   });
 
   it('C1 (v0.23.2): a restore the person ends during a slow Terms read never settles afterwards', async () => {

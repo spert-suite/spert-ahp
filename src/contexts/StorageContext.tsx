@@ -96,7 +96,8 @@ export function StorageProvider({ children }: { children: ReactNode }) {
   const accountLoad: AccountLoadState = !uid ? 'none' : current === null || current.attempt !== attempt ? 'loading' : current.state;
 
   // Export Attribution: the account's value, read once per account once the account can be reached (-06). A retry of
-  // the list never reads it again, so a value being edited is never reset.
+  // the list never reads it again, so a value being edited is never reset. Until it is read the field is the account's,
+  // empty and read-only, from the settle on (AuthContext's `beginAccountAttribution`, blind PR review -02).
   useEffect(() => {
     if (uid && accountLoad === 'ready' && attributionLoadedFor() !== uid) void loadAccountAttribution(uid);
   }, [uid, accountLoad]);

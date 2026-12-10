@@ -24,7 +24,7 @@ import { createResponseDoc } from '../core/models/AHPModel';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
 import { trackWrite, type WriteMeta } from '../account/pendingWrites';
-import { currentUid } from '../account/session';
+import { guardWrite } from '../account/session';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import {
   serializeSynthesisForFirestore,
@@ -1048,11 +1048,7 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
 
   /** The write guard alone (§6.2, §8.3). */
   private guard<T>(run: () => Promise<T>): Promise<T> {
-    const cur = currentUid();
-    if (cur !== undefined && cur !== this.uid) {
-      return Promise.reject(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
-    }
-    return run();
+    return guardWrite(this.uid, run);
   }
 
   /** The guard, and the write registered with its kind (v0.23.2, K8: account/pendingWrites.ts's table). */
