@@ -18,7 +18,7 @@ import {
   runTransaction,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { getDb } from '../lib/firebase';
 import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/callables';
 import { createResponseDoc } from '../core/models/AHPModel';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
@@ -160,6 +160,7 @@ const _relationHolds: [_MissingFromFirestoreModelDoc] extends [never]
 void _relationHolds;
 
 function requireDb() {
+  const db = getDb();
   if (!db) throw new Error('FirestoreAdapter: Firestore is not initialized (missing VITE_FIREBASE_* env vars)');
   return db;
 }
@@ -858,7 +859,7 @@ class FirestoreAdapterCore implements StorageAdapter {
   // ─── Subscriptions ─────────────────────────────────────────
 
   subscribeModel(modelId: string, callback: (data: unknown) => void): () => void {
-    if (!db) return () => {};
+    if (!getDb()) return () => {};
     return onSnapshot(
       docRef(modelId),
       (snap) => {
@@ -901,7 +902,7 @@ class FirestoreAdapterCore implements StorageAdapter {
    * Uses the deployed (inviterUid, modelId, createdAt) composite index.
    */
   async listPendingInvites(modelId: string): Promise<PendingInvite[]> {
-    if (!db) return [];
+    if (!getDb()) return [];
     const q = query(
       collection(requireDb(), 'spertsuite_invitations'),
       where('inviterUid', '==', this.uid),

@@ -49,7 +49,7 @@ vi.mock('firebase/firestore', () => ({
 }));
 
 vi.mock('../../lib/firebase', () => ({
-  db: { __mock: true },
+  getDb: () => ({ __mock: true }),
 }));
 
 vi.mock('../../lib/callables', () => ({

@@ -31,7 +31,7 @@ vi.mock('firebase/firestore', () => ({
   writeBatch: vi.fn(() => ({ update: vi.fn(), commit: vi.fn() })),
   runTransaction: vi.fn(),
 }));
-vi.mock('../../lib/firebase', () => ({ db: { __mock: true } }));
+vi.mock('../../lib/firebase', () => ({ getDb: () => ({ __mock: true }) }));
 vi.mock('../../lib/callables', () => ({ callRevokeInvite: vi.fn(), callResendInvite: vi.fn(), callUpdateInvite: vi.fn() }));
 
 import { FirestoreAdapter } from '../FirestoreAdapter';

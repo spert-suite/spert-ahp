@@ -20,7 +20,11 @@ type Data = Record<string, unknown>;
 export interface FakeState {
   docs: Map<string, Data>;
   authUid: string | null;
-  /** Reads from the server reject `unavailable`; `getDocs` answers from the (empty) memory cache, as the SDK does. */
+  /**
+   * Reads from the server reject `unavailable`; `getDocs` answers from the memory cache, as the SDK does: the last list
+   * this query read, marked `fromCache`, or nothing at a cold load (v0.23.2: `memoryLocalCache` uses the LRU collector,
+   * so a list read earlier stays cached, contract §9.4, C3).
+   */
   offline: boolean;
   /** Writes never settle (offline writes under memoryLocalCache), or reject `unavailable`. */
   writes: 'ok' | 'hang' | 'fail';
@@ -41,6 +45,45 @@ export const fake: FakeState = {
 
 let heldUserReads: (() => void)[] = [];
 
+// ── Instances (v0.23.2, contract §8 step 2, P2; Story Map's R7 M2 and M3, this repo's design review -12) ──────────────
+
+/** A Firestore instance of the fake. `terminate` ends it; then every call through it is refused. */
+export interface FakeDb {
+  n: number;
+  ended: boolean;
+}
+let instances = 0;
+const newDb = (): FakeDb => ({ n: ++instances, ended: false });
+let current: FakeDb = newDb();
+/** Reads waiting on a hold, by instance: `terminate` rejects them `aborted`, as the SDK's EventManager does. */
+const inFlight = new Map<FakeDb, ((e: Error) => void)[]>();
+/** The last result of each query, for an offline `getDocs` (the LRU cache). */
+const lastRead = new Map<string, ReturnType<typeof snap>[]>();
+
+export function currentFakeDb(): FakeDb {
+  return current;
+}
+/** What `lib/firebase`'s `replaceFirestoreInstance` does: a new instance at once, then the old one ended. */
+export async function replaceFakeDb(): Promise<void> {
+  const old = current;
+  current = newDb();
+  await firestoreModule.terminate(old);
+}
+export function instanceCount(): number {
+  return instances;
+}
+
+function ended(): Error {
+  return Object.assign(new Error('The client has already been terminated.'), { code: 'failed-precondition' });
+}
+function aborted(): Error {
+  return Object.assign(new Error('Firestore shutting down'), { code: 'aborted' });
+}
+/** The instance a reference was made with: an ended one refuses (R7 M2). */
+function live(db: FakeDb | null | undefined): void {
+  if (db && db.ended) throw ended();
+}
+
 export function releaseUsersRead(): void {
   const r = heldUserReads;
   heldUserReads = [];
@@ -55,6 +98,9 @@ export function resetFake(): void {
   fake.log = [];
   fake.holdUsersReads = false;
   heldUserReads = [];
+  current = newDb();
+  inFlight.clear();
+  lastRead.clear();
 }
 
 export function seedDoc(path: string, data: Data): void {
@@ -75,8 +121,8 @@ function unavailable(): Error {
 
 // ── References ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-interface DocRef { kind: 'doc'; path: string; id: string; col: string }
-interface ColRef { kind: 'col'; path: string }
+interface DocRef { kind: 'doc'; path: string; id: string; col: string; db?: FakeDb | null }
+interface ColRef { kind: 'col'; path: string; db?: FakeDb | null }
 interface Where { kind: 'where'; field: string; op: string; value: unknown }
 interface Query { kind: 'query'; col: ColRef; wheres: Where[] }
 
@@ -163,7 +209,8 @@ function snap(ref: DocRef, data: Data | undefined) {
   return { id: ref.id, ref, exists: () => data !== undefined, data: () => (data ? structuredClone(data) : undefined) };
 }
 
-function settle<T>(value: () => T): Promise<T> {
+function settle<T>(value: () => T, db?: FakeDb | null): Promise<T> {
+  if (db && db.ended) return Promise.reject(ended());
   if (fake.writes === 'hang') return new Promise<T>(() => {});
   if (fake.writes === 'fail') return Promise.reject(unavailable());
   try {
@@ -214,25 +261,50 @@ function runQuery(q: Query | ColRef) {
   };
 }
 
-function emptyResult() {
-  return { docs: [], size: 0, empty: true, forEach: () => {}, metadata: { fromCache: true } };
+function queryKey(q: Query | ColRef): string {
+  return JSON.stringify(q.kind === 'query' ? [q.col.path, q.wheres] : [q.path, []]);
+}
+
+function cachedResult(q: Query | ColRef) {
+  const out = (lastRead.get(queryKey(q)) ?? []).map((s) => snap(s.ref, s.data()));
+  return { docs: out, size: out.length, empty: out.length === 0, forEach: (fn: (s: ReturnType<typeof snap>) => void) => out.forEach(fn), metadata: { fromCache: true } };
+}
+
+function readQuery(q: Query | ColRef) {
+  const r = runQuery(q);
+  lastRead.set(queryKey(q), r.docs);
+  return r;
 }
 
 // ── The module ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const firestoreModule = {
-  doc: (_db: unknown, col: string, id: string): DocRef => ({ kind: 'doc', path: `${col}/${id}`, id, col }),
-  collection: (_db: unknown, path: string): ColRef => ({ kind: 'col', path }),
+  doc: (db: FakeDb | null, col: string, id: string): DocRef => ({ kind: 'doc', path: `${col}/${id}`, id, col, db }),
+  collection: (db: FakeDb | null, path: string): ColRef => ({ kind: 'col', path, db }),
   where: (field: string, op: string, value: unknown): Where => ({ kind: 'where', field, op, value }),
   query: (col: ColRef, ...wheres: Where[]): Query => ({ kind: 'query', col, wheres }),
   deleteField: () => DELETE,
   serverTimestamp: () => SERVER_TS,
-  initializeFirestore: () => ({}),
+  initializeFirestore: () => newDb(),
   memoryLocalCache: () => ({}),
+  /** Ends `db`: reads in flight reject `aborted`; writes in flight never settle (R7 M3); later calls are refused. */
+  async terminate(db: FakeDb): Promise<void> {
+    db.ended = true;
+    const waiting = inFlight.get(db) ?? [];
+    inFlight.delete(db);
+    waiting.forEach((reject) => reject(aborted()));
+  },
 
   async getDoc(ref: DocRef) {
+    live(ref.db);
     if (fake.offline) throw unavailable();
-    if (fake.holdUsersReads && ref.col === 'users') await new Promise<void>((r) => heldUserReads.push(r));
+    if (fake.holdUsersReads && ref.col === 'users') {
+      const db = ref.db ?? current;
+      await new Promise<void>((resolve, reject) => {
+        heldUserReads.push(resolve);
+        inFlight.set(db, [...(inFlight.get(db) ?? []), reject]);
+      });
+    }
     const existing = fake.docs.get(ref.path);
     if (!canGet(ref, existing)) throw denied();
     return snap(ref, existing);
@@ -241,31 +313,33 @@ export const firestoreModule = {
     return firestoreModule.getDoc(ref);
   },
   async getDocs(q: Query | ColRef) {
-    if (fake.offline) return emptyResult();
-    return runQuery(q);
+    live((q.kind === 'query' ? q.col : q).db);
+    if (fake.offline) return cachedResult(q);
+    return readQuery(q);
   },
   async getDocsFromServer(q: Query | ColRef) {
+    live((q.kind === 'query' ? q.col : q).db);
     if (fake.offline) throw unavailable();
-    return runQuery(q);
+    return readQuery(q);
   },
   setDoc(ref: DocRef, data: Data, opts?: { merge?: boolean }): Promise<void> {
     return settle(() => {
       const existing = fake.docs.get(ref.path);
       const next = opts?.merge && existing ? applyUpdate(existing, data) : stamp(data);
       commitWrite(ref, next);
-    });
+    }, ref.db);
   },
   updateDoc(ref: DocRef, patch: Data): Promise<void> {
     return settle(() => {
       const existing = fake.docs.get(ref.path);
       if (!existing) throw Object.assign(new Error('No document to update'), { code: 'not-found' });
       commitWrite(ref, applyUpdate(existing, patch));
-    });
+    }, ref.db);
   },
   deleteDoc(ref: DocRef): Promise<void> {
-    return settle(() => commitWrite(ref, null));
+    return settle(() => commitWrite(ref, null), ref.db);
   },
-  writeBatch() {
+  writeBatch(db?: FakeDb | null) {
     const ops: (() => void)[] = [];
     return {
       update: (ref: DocRef, patch: Data) => {
@@ -276,10 +350,11 @@ export const firestoreModule = {
         });
       },
       set: (ref: DocRef, data: Data) => ops.push(() => commitWrite(ref, stamp(data))),
-      commit: () => settle(() => ops.forEach((o) => o())),
+      commit: () => settle(() => ops.forEach((o) => o()), db),
     };
   },
-  runTransaction<T>(_db: unknown, fn: (tx: unknown) => Promise<T>): Promise<T> {
+  runTransaction<T>(db: FakeDb | null, fn: (tx: unknown) => Promise<T>): Promise<T> {
+    if (db && db.ended) return Promise.reject(ended());
     if (fake.writes === 'hang') return new Promise<T>(() => {});
     if (fake.writes === 'fail') return Promise.reject(unavailable());
     const ops: (() => void)[] = [];

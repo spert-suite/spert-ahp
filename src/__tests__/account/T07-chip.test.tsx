@@ -17,7 +17,8 @@ vi.mock('../../lib/firebase', async () => {
   const f = (await import('../fakes/fakeAuth')).firebaseLibModule;
   return {
     get auth() { return build.firebase ? f.auth : null; },
-    get db() { return build.firebase ? f.db : null; },
+    getDb: () => (build.firebase ? f.getDb() : null),
+    replaceFirestoreInstance: () => f.replaceFirestoreInstance(),
     functions: null,
     get isFirebaseAvailable() { return build.firebase; },
     INVITE_CLAIM_SETTLED_EVENT: f.INVITE_CLAIM_SETTLED_EVENT,

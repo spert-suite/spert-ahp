@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, OAuthProvider, GoogleAuthProvider, type User } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, isFirebaseAvailable } from '../lib/firebase';
+import { auth, getDb, isFirebaseAvailable } from '../lib/firebase';
 import { claimPendingInvitationsAndNotify } from '../lib/claimPendingInvitations';
 import { clearPendingInviteToken } from '../lib/captureInviteTokenFromUrl';
 import { writeSpertahpProfile, writeSpertsuiteProfile } from '../lib/profileWrites';
@@ -106,6 +106,7 @@ function nowMs(): number {
 const PAGE_T0 = nowMs();
 
 async function writeConsentRecord(user: User): Promise<void> {
+  const db = getDb();
   if (!db) return;
   const userRef = doc(db, 'users', user.uid);
   const snap = await getDoc(userRef);
@@ -121,6 +122,7 @@ async function writeConsentRecord(user: User): Promise<void> {
 
 /** true: current. false: missing or outdated. A read that fails lets the person through (O8). */
 async function checkReturningUserConsent(user: User): Promise<boolean> {
+  const db = getDb();
   if (!db) return true;
   try {
     const snap = await getDoc(doc(db, 'users', user.uid));

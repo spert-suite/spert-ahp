@@ -3,7 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { getDb } from '../lib/firebase';
 import { lsGet, lsSet } from './keys';
 
 /**
@@ -76,6 +76,7 @@ export async function loadAccountAttribution(uid: string): Promise<void> {
   accountUid = uid;
   accountValue = EMPTY;
   emit();
+  const db = getDb();
   if (!db) return;
   try {
     const snap = await getDoc(doc(db, 'spertahp_settings', uid));
@@ -104,6 +105,7 @@ export function flushAttributionWrite(): void {
   clearTimeout(writeTimer);
   writeTimer = null;
   const uid = accountUid;
+  const db = getDb();
   if (!uid || !db) return;
   void setDoc(doc(db, 'spertahp_settings', uid), { [ATTRIBUTION_FIELD]: accountValue }, { merge: true }).catch(
     (err: unknown) => console.error('[spert-account] attribution write failed:', (err as { code?: string }).code ?? 'unknown'),
@@ -111,7 +113,7 @@ export function flushAttributionWrite(): void {
 }
 
 export function setExportAttribution(value: ExportAttribution): void {
-  if (accountUid && db) {
+  if (accountUid && getDb()) {
     accountValue = value;
     emit();
     if (writeTimer !== null) clearTimeout(writeTimer);

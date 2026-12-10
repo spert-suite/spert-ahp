@@ -4,7 +4,7 @@
 
 import type { User } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from './firebase';
+import { getDb } from './firebase';
 
 /**
  * Build the merge payload for a profile write. The shape is:
@@ -34,6 +34,7 @@ function buildPayload(user: User) {
  * sign-in.
  */
 export function writeSpertahpProfile(user: User): void {
+  const db = getDb();
   if (!db) return;
   void setDoc(doc(db, 'spertahp_profiles', user.uid), buildPayload(user), {
     merge: true,
@@ -59,6 +60,7 @@ export function writeSpertahpProfile(user: User): void {
  * Background-write — see writeSpertahpProfile.
  */
 export function writeSpertsuiteProfile(user: User): void {
+  const db = getDb();
   if (!db) return;
   void setDoc(doc(db, 'spertsuite_profiles', user.uid), buildPayload(user), {
     merge: true,
