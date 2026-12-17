@@ -787,7 +787,8 @@ class FirestoreAdapterCore implements StorageAdapter {
    * The last batch of comparison saves, by decision and person (v0.23.3, R1). A save reads the whole response and
    * writes it back, so of two started together (Decision Factors stays mounted under a chosen factor) the second must
    * not write over the first. Saves that start while the first is still reading go out in its ONE write. They do not go
-   * one after the other: the second would still be reading when a closing tab is gone.
+   * one after the other: a page that came over HTTP/1.1 sends one request at a time, so the second write would still be
+   * waiting for the first's answer when a closing tab is gone.
    */
   private comparisonBatches = new Map<string, ComparisonBatch>();
 

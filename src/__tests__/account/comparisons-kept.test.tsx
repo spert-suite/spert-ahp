@@ -129,7 +129,8 @@ describe.each(STORES)('two comparisons waiting at once (%s)', (store) => {
     await flush();
     expect(stored(store, 'm1')).toEqual(BOTH);
     // This page lives on after `pagehide`; a real one is gone as soon as its first write has left, so both must be in
-    // that one. (In Chrome, closing and reloading: with two writes, one after the other, the second was lost every time.)
+    // that one. (In Chrome, with the page served over HTTP/1.1, closing and reloading: with two writes, one after the
+    // other, the second was lost.)
     if (store === 'account') expect(fake.log.filter((l) => l.includes('/m1')), 'one write').toHaveLength(1);
     if (way !== 'another page') return;
     await go('Compare'); // and in the page's own copy
@@ -283,6 +284,17 @@ describe('the account: comparison saves of one decision that start together go o
     await expect(refused).rejects.toThrow('not found');
     await next;
     expect(stored('account', 'm1').factors['Risk']).toEqual({ '0,1': 9 });
+  });
+
+  it('one whose read failed is refused with those that joined it, and the next one is not', async () => {
+    const a = cloud();
+    await seedComparable('account', PLAN);
+    fake.offline = true; // the read itself rejects: the owner removed this person, say, who is later invited again
+    const failed = ['criteria', 'id-Cost'].map((l) => a.saveComparisons('m1', 'ana', l, { '0,1': 5 }).then(() => 'saved', () => 'refused'));
+    expect(await Promise.all(failed)).toEqual(['refused', 'refused']);
+    fake.offline = false;
+    await a.saveComparisons('m1', 'ana', 'id-Risk', { '0,1': 7 });
+    expect(stored('account', 'm1')).toEqual({ criteria: {}, factors: { Risk: { '0,1': 7 } } });
   });
 
   it('saves whose session ends while they read are refused, never sent in the next person’s', async () => {
