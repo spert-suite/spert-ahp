@@ -190,7 +190,7 @@ export default function SharingSection({ ahpState, onLeft }: SharingSectionProps
       // Lesson 64 — Promise.allSettled so a loadModel failure doesn't
       // skip the pending-invite refresh, and vice versa.
       const [modelRes, pendingRes] = await Promise.allSettled([
-        ahpState.loadModel(ahpState.modelId!),
+        ahpState.loadModel(ahpState.modelId!, true),
         refreshPending(),
       ]);
       if (modelRes.status === 'rejected') {
@@ -211,7 +211,7 @@ export default function SharingSection({ ahpState, onLeft }: SharingSectionProps
     setError(null);
     try {
       await ahpState.storage.updateCollaborator(ahpState.modelId!, userId, { role: newRole });
-      await ahpState.loadModel(ahpState.modelId!);
+      await ahpState.loadModel(ahpState.modelId!, true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -224,7 +224,7 @@ export default function SharingSection({ ahpState, onLeft }: SharingSectionProps
     setError(null);
     try {
       await ahpState.storage.updateCollaborator(ahpState.modelId!, userId, { isVoting });
-      await ahpState.loadModel(ahpState.modelId!);
+      await ahpState.loadModel(ahpState.modelId!, true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -281,7 +281,7 @@ export default function SharingSection({ ahpState, onLeft }: SharingSectionProps
       // previously lived here). FirestoreAdapter.removeCollaborator handles
       // the embedded array + members map atomically.
       await ahpState.storage.removeCollaborator(ahpState.modelId!, userId);
-      await ahpState.loadModel(ahpState.modelId!);
+      await ahpState.loadModel(ahpState.modelId!, true);
     } catch (e) {
       setError((e as Error).message);
     } finally {

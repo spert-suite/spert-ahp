@@ -144,6 +144,42 @@ describe('a refused save: the page shows what is stored', () => {
     expect(document.querySelector('main')!.textContent).toContain('Save failed. Your last change may not have been saved.');
   });
 
+  it('the browser: a title or a factor refused after a comparison was leaves what was said about the comparison', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const SAID = 'Save failed. Your last change may not have been saved.';
+    await openPlan('browser', { ...PLAN, factors: ['F1', 'F2'] });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    await go('Compare');
+    await rate();
+    await go('Results');
+    await flush();
+    expect(document.querySelector('main')!.textContent).toContain(SAID);
+    for (const field of [titleField, () => factorField(1)]) {
+      await go('Decision');
+      const before = field().value;
+      await typeInto(field(), 'Not stored');
+      await flush();
+      expect(field().value).toBe(before);
+      await go('Results');
+      expect(document.querySelector('main')!.textContent).toContain(SAID);
+    }
+    expect(refusals).toHaveLength(2);
+  });
+
+  it('the browser: a save that stored a part before it was refused: the page shows what is stored, not what it had', async () => {
+    await openPlan('browser', PLAN);
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === 'ahp/modelIndex') throw new DOMException('full', 'QuotaExceededError');
+      real.call(this, k, v);
+    });
+    await typeInto(titleField(), 'Half stored');
+    await flush();
+    expect(refusals).toHaveLength(1);
+    expect(storedMeta('browser', 'm1').title).toBe('Half stored');
+    expect(h1()).toBe('Half stored');
+  });
+
   it('the browser: a tier locked by a pair set in another tab', async () => {
     await openPlan('browser', PLAN);
     const key = 'ahp/models/m1/responses/user-local-1';

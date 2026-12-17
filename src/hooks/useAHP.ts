@@ -90,6 +90,8 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
       const same = published !== null && published === state.model?.publishedSynthesisId;
       return { ...state, modelId, model: meta, structure, synthesis: same ? state.synthesis : null, error: null };
     }
+    case 'REREAD_MODEL':
+      return { ...reducer(state, { type: 'SET_MODEL', payload: action.payload }), error: state.error };
     case 'SET_STRUCTURE':
       return { ...state, structure: action.payload };
     case 'SET_COLLABORATORS':
@@ -229,7 +231,11 @@ export function useAHP(userId: string): UseAHPReturn {
     return modelId;
   }, [userId, storage]);
 
-  const loadModel = useCallback(async (modelId: string): Promise<void> => {
+  const loadModel = useCallback(async (modelId: string, onlyIfOpen = false): Promise<void> => {
+    // v0.23.3 (R3): a refresh is for the open decision. One that comes late (an invitation takes seconds to be answered)
+    // neither closes the decision opened since nor shows anything in it.
+    if (onlyIfOpen && latestRef.current.modelId !== modelId) return;
+    const show = (action: AHPAction) => dispatch(onlyIfOpen ? inDecision(modelId, action) : action);
     leavingIdRef.current = null; // opening a decision (again) ends any earlier Leave's echo window
     // v0.23.3 (R3): another open decision closes first; the same one (a refresh) keeps everything.
     const opening = ++openingRef.current;
@@ -238,7 +244,7 @@ export function useAHP(userId: string): UseAHPReturn {
     const data = await readDecision(storage, modelId);
     if (opening !== openingRef.current) return;
     if (!data) {
-      dispatch({ type: 'SET_ERROR', payload: `Model ${modelId} not found` });
+      show({ type: 'SET_ERROR', payload: `Model ${modelId} not found` });
       return;
     }
     const { collabs, responses, synthesis } = data;
@@ -256,15 +262,27 @@ export function useAHP(userId: string): UseAHPReturn {
       });
     }
 
-    dispatch({
-      type: 'SET_MODEL',
+    show({
+      type: onlyIfOpen ? 'REREAD_MODEL' : 'SET_MODEL',
       payload: { modelId, meta: data.meta, structure: data.structure },
     });
-    dispatch({ type: 'SET_COLLABORATORS', payload: collabs });
+    show({ type: 'SET_COLLABORATORS', payload: collabs });
     const found = collabs.flatMap((c, i) => (responses[i] ? [[c.userId, responses[i]] as const] : []));
-    dispatch({ type: 'SET_RESPONSES', payload: Object.fromEntries(found) });
-    if (synthesis) dispatch({ type: 'SET_SYNTHESIS', payload: synthesis });
+    show({ type: 'SET_RESPONSES', payload: Object.fromEntries(found) });
+    if (synthesis) show({ type: 'SET_SYNTHESIS', payload: synthesis });
   }, [userId, storage]);
+
+  // v0.23.3 (R3): a file of several decisions can replace the open one without opening it. In an account the listener
+  // brings what is stored now; the browser's storage has none, so it is read again. The event's other sender, a claimed
+  // invitation, needs an account. What a person is in the middle of stays: a comparison in its pause is the matrix's own
+  // until it is saved, and a focused field keeps its draft (useMatrix, useBufferedField).
+  useEffect(() => {
+    const modelId = state.modelId;
+    if (mode !== 'local' || !modelId) return;
+    const onChanged = () => void loadModel(modelId, true);
+    window.addEventListener('spert:models-changed', onChanged);
+    return () => window.removeEventListener('spert:models-changed', onChanged);
+  }, [mode, state.modelId, loadModel]);
 
   // v0.23.3 (R2): a save the browser's storage refused (it is full, or the tier is locked by a pair set in another tab)
   // leaves the page showing what is stored. It is read back, not remembered: a save can fail after storing a part. In an
@@ -273,7 +291,7 @@ export function useAHP(userId: string): UseAHPReturn {
     async (modelId: string, before: { meta: ModelDoc; structure: StructureDoc }): Promise<void> => {
       if (mode !== 'local') return;
       const stored = (await storage.getModel(modelId)) ?? before;
-      dispatch(inDecision(modelId, { type: 'SET_MODEL', payload: { modelId, ...stored } }));
+      dispatch(inDecision(modelId, { type: 'REREAD_MODEL', payload: { modelId, ...stored } }));
     },
     [mode, storage],
   );
@@ -501,8 +519,9 @@ export function useAHP(userId: string): UseAHPReturn {
   // the revoked model is removed from memory and the user returns to the dashboard.
   //
   // Known limitation: any Firestore write already in-flight when revocation fires
-  // will fail with one permission-denied error, surfaced via SET_ERROR in
-  // saveComparisons. Subsequent writes do not occur after RESET clears modelId.
+  // will fail with one permission-denied error. So will a comparison still in its
+  // pause: RESET takes its matrix away, which saves it (v0.23.3). The decision is
+  // closed by then, so nothing says so here; a later sign-out asks about them.
   // No infinite-loop risk (AHP has no diff-based save cache).
   useEffect(() => {
     const onRevoked = (e: Event) => {

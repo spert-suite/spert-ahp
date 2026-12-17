@@ -124,9 +124,13 @@ describe.each(STORES)('two comparisons waiting at once (%s)', (store) => {
   it.each(Object.keys(ways))('are both kept: %s', async (way) => {
     await openPlan(store, PLAN, OTHER);
     await twoWaiting();
+    fake.log = [];
     await ways[way]!();
     await flush();
     expect(stored(store, 'm1')).toEqual(BOTH);
+    // This page lives on after `pagehide`; a real one is gone as soon as its first write has left, so both must be in
+    // that one. (In Chrome, closing and reloading: with two writes, one after the other, the second was lost every time.)
+    if (store === 'account') expect(fake.log.filter((l) => l.includes('/m1')), 'one write').toHaveLength(1);
     if (way !== 'another page') return;
     await go('Compare'); // and in the page's own copy
     expect(completed()).toBe('1/1');
@@ -224,7 +228,7 @@ describe('a comparison belongs to the decision on screen when it was set', () =>
   });
 });
 
-describe('the account: comparison saves of one decision take turns', () => {
+describe('the account: comparison saves of one decision that start together go out in one write', () => {
   const cloud = () => {
     resetAuth();
     authState.currentUser = makeUser('ana');
@@ -232,14 +236,34 @@ describe('the account: comparison saves of one decision take turns', () => {
     return new FirestoreAdapter('ana');
   };
 
-  it('three started together are all kept', async () => {
+  it('four started together, two of them in one factor, are all kept, beside what was stored', async () => {
     const a = cloud();
-    await seedComparable('account', PLAN);
-    await Promise.all([a.saveComparisons('m1', 'ana', 'criteria', { '0,1': 5 }), a.saveComparisons('m1', 'ana', 'id-Cost', { '0,1': 3 }), a.saveComparisons('m1', 'ana', 'id-Risk', { '0,1': 7 })]);
-    expect(stored('account', 'm1')).toEqual({ criteria: { '0,1': 5 }, factors: { Cost: { '0,1': 3 }, Risk: { '0,1': 7 } } });
+    await seedComparable('account', { ...PLAN, comparisons: { criteria: { '0,2': 2 }, factors: { Cost: { '1,2': 2 } } } });
+    fake.log = [];
+    await Promise.all([a.saveComparisons('m1', 'ana', 'criteria', { '0,1': 5 }), a.saveComparisons('m1', 'ana', 'id-Cost', { '0,1': 3 }), a.saveComparisons('m1', 'ana', 'id-Cost', { '0,2': 4 }), a.saveComparisons('m1', 'ana', 'id-Risk', { '0,1': 7 })]);
+    expect(stored('account', 'm1')).toEqual({ criteria: { '0,1': 5, '0,2': 2 }, factors: { Cost: { '0,1': 3, '0,2': 4, '1,2': 2 }, Risk: { '0,1': 7 } } });
+    expect(fake.log).toEqual(['update spertahp_projects/m1']);
   });
 
-  it('a turn is not held up by an unanswered write, by a refused one, or by another decision', async () => {
+  it('a refusal reaches every one of them', async () => {
+    const a = cloud();
+    await seedComparable('account', { ...PLAN, as: 'viewer' });
+    const saves = ['criteria', 'id-Cost'].map((l) => a.saveComparisons('m1', 'ana', l, { '0,1': 5 }).then(() => 'saved', (e: { code: string }) => e.code));
+    expect(await Promise.all(saves)).toEqual(['permission-denied', 'permission-denied']);
+  });
+
+  it('one that starts when the write has left is sent after it, and keeps what that one carried, answered or not', async () => {
+    const a = cloud();
+    await seedComparable('account', PLAN);
+    fake.writes = 'late';
+    void a.saveComparisons('m1', 'ana', 'criteria', { '0,1': 5 });
+    await wait(20);
+    void a.saveComparisons('m1', 'ana', 'id-Cost', { '0,1': 3 });
+    await wait(20);
+    expect(stored('account', 'm1')).toEqual({ criteria: { '0,1': 5 }, factors: { Cost: { '0,1': 3 } } });
+  });
+
+  it('none is held up by an unanswered write, by a refused one, or by another decision', async () => {
     const a = cloud();
     await seedComparable('account', PLAN);
     await seedComparable('account', OTHER);
@@ -261,7 +285,7 @@ describe('the account: comparison saves of one decision take turns', () => {
     expect(stored('account', 'm1').factors['Risk']).toEqual({ '0,1': 9 });
   });
 
-  it('a save whose turn comes after its session ended is refused, never sent in the next person’s', async () => {
+  it('saves whose session ends while they read are refused, never sent in the next person’s', async () => {
     const a = cloud();
     await seedComparable('account', { ...PLAN, as: 'editor' }); // ben owns it: his session could write ana's response
     fake.holdGets = 'spertahp_projects/m1';
@@ -275,6 +299,20 @@ describe('the account: comparison saves of one decision take turns', () => {
     releaseGets();
     expect(await Promise.all([first, second])).toEqual(['refused', 'refused']);
     expect(fake.log).toEqual([]);
+  });
+
+  it('a save of the same person’s next session does not join a read of the one that ended', async () => {
+    const a = cloud();
+    await seedComparable('account', PLAN);
+    fake.holdGets = 'spertahp_projects/m1';
+    const before = a.saveComparisons('m1', 'ana', 'criteria', { '0,1': 5 }).catch(() => 'refused');
+    const { replaceFakeDb } = await import('../fakes/fakeFirestore');
+    await replaceFakeDb();
+    const after = a.saveComparisons('m1', 'ana', 'id-Cost', { '0,1': 5 });
+    releaseGets();
+    expect(await before).toBe('refused');
+    await after;
+    expect(stored('account', 'm1')).toEqual({ criteria: {}, factors: { Cost: { '0,1': 5 } } });
   });
 });
 

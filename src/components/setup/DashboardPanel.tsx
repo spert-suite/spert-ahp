@@ -142,7 +142,9 @@ export default function DashboardPanel({ ahpState, userId, onDecisionOpened, lef
   const handleDelete = async (modelId: string, modelTitle: string) => {
     const label = modelTitle.trim() || 'this untitled decision';
     if (!window.confirm(`Delete "${label}"? This cannot be undone.`)) return;
-    await ahpState.storage.deleteModel(modelId);
+    // The open decision closes with it (v0.23.3): an account's listener did that, the browser's storage has none.
+    if (modelId === ahpState.modelId) await ahpState.deleteModel();
+    else await ahpState.storage.deleteModel(modelId);
     await reload();
   };
 

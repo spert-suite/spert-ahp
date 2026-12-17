@@ -21,7 +21,7 @@ import { fake, go, held, openPlan, rate, signOutAsks, stored, storedMeta, titleF
 import { flush, freshPage, openTile } from './account/harness';
 import { answerWrites, readDoc, seedDoc } from './fakes/fakeFirestore';
 import { FirestoreAdapter } from '../storage/FirestoreAdapter';
-import { hasUnconfirmedWrites, holdPlan } from '../account/pendingWrites';
+import { hasUnconfirmedWrites, holdPlan, resetPendingWrites } from '../account/pendingWrites';
 
 const onRefusal = () => {}; // a status change refused because its decision is gone: the app says nothing
 vi.setConfig({ testTimeout: 30_000 }); // real pauses and sign-out waits, on a busy machine too
@@ -75,7 +75,7 @@ describe('straight after a comparison', () => {
     expect(held()).toEqual({});
   });
 
-  it('with no connection, Delete and Leave change nothing, and the comparison is still the person’s to keep', async () => {
+  it('with no connection, a Leave changes nothing, and the comparison is still the person’s to keep', async () => {
     await openPlan('account', plan('editor'));
     await go('Compare');
     await rate();
@@ -88,6 +88,20 @@ describe('straight after a comparison', () => {
     expect(screen.getByRole('alert').textContent).toContain('the server could not be reached');
     expect(isGone()).toBe(false);
     expect(holdPlan().holds.map((h) => h.bundle.responses['ana']!.criteriaMatrix)).toEqual([{ '0,1': 5 }]);
+  });
+});
+
+describe('a new session', () => {
+  it('does not inherit the decisions the last one lost', async () => {
+    await openPlan('account', plan('owner'));
+    const cloud = new FirestoreAdapter('ana');
+    await cloud.deleteModel('m1');
+    fake.writes = 'hang';
+    void cloud.updateModel('m1', { title: 'x' });
+    expect(hasUnconfirmedWrites(), 'control: in the same session it is gone').toBe(false);
+    resetPendingWrites();
+    void cloud.updateModel('m1', { title: 'x' });
+    expect(hasUnconfirmedWrites()).toBe(true);
   });
 });
 

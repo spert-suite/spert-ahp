@@ -16,12 +16,13 @@ vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authMod
 vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
 vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
 
-import { STORES, fake, go, openPlan, seedComparable, storedLabels, storedMeta, type Comparable, type Store } from './comparable';
+import { STORES, addItem, completed, factorField, fake, go, layer, openPlan, rate, seedComparable, stored, storedLabels, storedMeta, titleField, wait, type Comparable, type Store } from './comparable';
 import { flush, freshPage, h1, openTile } from './harness';
 import { readDoc, writeElsewhere } from '../fakes/fakeFirestore';
 import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
 import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { exportModel } from '../../storage/exportModel';
+import { exportAllModels } from '../../storage/exportAllModels';
 import { serializeSynthesisForFirestore } from '../../storage/firestoreSynthesisCodec';
 import { computeSynthesis } from '../../hooks/synthesisPipeline';
 import { createCollaboratorDoc, createModelDoc, createResponseDoc } from '../../core/models/AHPModel';
@@ -39,14 +40,14 @@ const NONE = 'No synthesis results yet.';
 const click = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); await flush(); };
 const item = (label: string) => ({ id: label, label, description: '' });
 
-/** The app's own import, over the decision of the same id: the file, Replace, Import, Confirm Replace. */
-async function importOver(envelope: AHPExportEnvelope): Promise<void> {
+/** The app's own import, over the decisions of the same ids: the file, Replace, Import, Confirm Replace. */
+async function importOver(envelope: object): Promise<void> {
   await go('Decisions');
   await flush();
   const input = document.querySelector('input[name=importJsonFile]') as HTMLInputElement;
   await act(async () => { fireEvent.change(input, { target: { files: [new File([JSON.stringify(envelope)], 'plan.json', { type: 'application/json' })] } }); });
   await flush();
-  await act(async () => { fireEvent.click(document.querySelector('input[type=radio][value=replace]')!); });
+  for (const replace of document.querySelectorAll('input[type=radio][value=replace]')) await act(async () => { fireEvent.click(replace); });
   await click('Import');
   await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm Replace' })); });
   await flush();
@@ -96,6 +97,74 @@ describe.each(STORES)('a file imported over the open decision (%s)', (store: Sto
     await go('Results');
     expect(h1()).toBe('Plan');
     expect(body()).toContain(NONE);
+  });
+});
+
+describe.each(STORES)('a file of several decisions imported over the open one (%s)', (store: Store) => {
+  it('the page shows what the file stored, and the next edit is made to that', async () => {
+    await openPlan(store, PLAN, { id: 'm2', title: 'Other' });
+    if (store === 'account') fake.listen = true; // its listener brings the import; the browser has none
+    if (store === 'account') { await go('Decisions'); await flush(); await openTile('Other'); await go('Decisions'); await flush(); await openTile('Plan'); }
+    await go('Results');
+    await click('Run Synthesis');
+    expect(body()).toContain('1.A90.0%');
+    const adapter = store === 'browser' ? new LocalStorageAdapter() : new FirestoreAdapter('ana');
+    const bundle = await exportAllModels(adapter, ['m1', 'm2'], 'ws');
+    const file = bundle.models.find((m) => m.meta.title === 'Plan')! as AHPExportEnvelope;
+    file.structure = { ...file.structure, criteria: [item('Price'), item('Risk')] };
+    file.responses = Object.fromEntries(Object.entries(file.responses).map(([k, r]) => [k, { ...r, criteriaMatrix: {}, alternativeMatrices: {} }]));
+    await importOver(bundle);
+    expect(storedLabels(store, 'm1')).toBe('Price,Risk / A,B');
+    await go('Results');
+    expect(h1(), 'the decision that was open still is').toBe('Plan');
+    expect(body()).toContain(NONE);
+    expect(body()).not.toContain('90.0%');
+    await go('Compare');
+    expect(completed()).toBe('0/1');
+    await go('Decision');
+    expect(factorField(1).value).toBe('Price');
+    await addItem('alternative', 'C');
+    await flush();
+    expect(storedLabels(store, 'm1')).toBe('Price,Risk / A,B,C');
+  });
+});
+
+describe('the browser: what else says that the list of decisions changed leaves the open one as it is', () => {
+  const said = async (detail?: object) => { await act(async () => { window.dispatchEvent(new CustomEvent('spert:models-changed', { detail })); }); await flush(); };
+
+  it('a comparison in its pause, two at once, and a field being typed in', async () => {
+    await openPlan('browser', { id: 'm1', title: 'Plan', comparisons: { factors: { Cost: { '0,1': 3 } } } });
+    await go('Compare');
+    await rate();
+    await layer('Risk');
+    await rate();
+    await said({ claimed: [] });
+    expect(stored('browser', 'm1'), 'still in their pause').toEqual({ criteria: {}, factors: { Cost: { '0,1': 3 } } });
+    expect(completed()).toBe('1/1');
+    await wait(1600);
+    expect(stored('browser', 'm1')).toEqual({ criteria: { '0,1': 5 }, factors: { Cost: { '0,1': 3 }, Risk: { '0,1': 5 } } });
+    await go('Decision');
+    const field = titleField();
+    await act(async () => { field.focus(); fireEvent.change(field, { target: { value: 'Plan, half ty' } }); });
+    await said();
+    expect(titleField()).toBe(field);
+    expect(field.value).toBe('Plan, half ty');
+    await act(async () => { fireEvent.blur(field); });
+    await flush();
+    expect(storedMeta('browser', 'm1').title).toBe('Plan, half ty');
+  });
+
+  it('a comparison that was not saved: the page still says so', async () => {
+    await openPlan('browser', PLAN);
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    await go('Compare');
+    await rate();
+    await go('Results');
+    await flush();
+    full.mockRestore();
+    expect(body()).toContain('Save failed.');
+    await said();
+    expect(body()).toContain('Save failed.');
   });
 });
 

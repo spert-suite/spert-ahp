@@ -463,7 +463,8 @@ export interface DecisionMembership {
 
 export interface AHPActions {
   createModel: (title: string, goal: string) => Promise<string>;
-  loadModel: (modelId: string) => Promise<void>;
+  /** Opens a decision. With `onlyIfOpen` it refreshes one: nothing happens unless it is still the open one (v0.23.3). */
+  loadModel: (modelId: string, onlyIfOpen?: boolean) => Promise<void>;
   updateModel: (partialMeta: Partial<ModelDoc>) => Promise<void>;
   updateStructure: (newStructure: StructureDoc) => Promise<void>;
   saveComparisons: (layer: string, comparisons: ComparisonMap) => Promise<void>;
@@ -484,6 +485,8 @@ export type UseAHPReturn = AHPState & AHPActions;
 
 export type AHPAction =
   | { type: 'SET_MODEL'; payload: { modelId: string; meta: ModelDoc; structure: StructureDoc } }
+  /** v0.23.3 (R2): SET_MODEL for the open decision read again: what the page says about an earlier save stays. */
+  | { type: 'REREAD_MODEL'; payload: { modelId: string; meta: ModelDoc; structure: StructureDoc } }
   | { type: 'SET_STRUCTURE'; payload: StructureDoc }
   | { type: 'SET_COLLABORATORS'; payload: CollaboratorDoc[] }
   | { type: 'SET_RESPONSE'; payload: { userId: string; response: ResponseDoc } }

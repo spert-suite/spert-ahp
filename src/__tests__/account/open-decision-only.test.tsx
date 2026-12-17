@@ -8,20 +8,24 @@
  * was slow to open or to be created, the one before it stayed on the page and took what was typed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, within } from '@testing-library/react';
 
 vi.mock('firebase/firestore', async () => (await import('../fakes/fakeFirestore')).firestoreModule);
 vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authModule);
 vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
 vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
 
-import { STORES, brand, completed, fake, go, openPlan, pageText, rate, storedMeta, titleField, typeInto, type Comparable } from './comparable';
+import { STORES, brand, completed, factorField, fake, go, mountAt, openPlan, pageText, rate, seedComparable, storedMeta, titleField, typeInto, type Comparable } from './comparable';
 import { flush, freshPage, h1, openTile } from './harness';
-import { answerWrites, readDoc, releaseGets } from '../fakes/fakeFirestore';
+import { answerWrites, readDoc, releaseGets, seedDoc } from '../fakes/fakeFirestore';
+import { callablesModule } from '../fakes/fakeCallables';
+import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
+import { useAHP } from '../../hooks/useAHP';
+import { TestProvidersWithAdapter } from '../test-utils';
 
 vi.setConfig({ testTimeout: 30_000 }); // real pauses and sign-out waits, on a busy machine too
 beforeEach(freshPage);
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const COMPARED = { criteria: { '0,1': 9 }, factors: { Cost: { '0,1': 9 }, Risk: { '0,1': 9 } } };
 const PLAN: Comparable = { id: 'm1', title: 'Plan', comparisons: COMPARED };
@@ -177,6 +181,76 @@ describe('an account: while another decision is slow to open', () => {
   });
 });
 
+describe('an account: a refresh that is answered late, when another decision has been opened', () => {
+  /** Plan is ana's, shared with ben; Sharing is at the bottom of Manage. */
+  async function sharing(): Promise<void> {
+    await seedComparable('account', PLAN);
+    await seedComparable('account', OTHER);
+    const path = 'spertahp_projects/m1';
+    const d = readDoc(path) as { members: object; collaborators: object[]; responses: Record<string, object> };
+    seedDoc(path, {
+      ...d, members: { ...d.members, ben: 'editor' }, collaborators: [...d.collaborators, { userId: 'ben', role: 'editor', isVoting: true }],
+      responses: { ...d.responses, ben: { ...d.responses['ana'], userId: 'ben' } },
+    });
+    await mountAt('account');
+    await openTile('Plan');
+    await go('Manage');
+  }
+  const sharedWith = () => JSON.stringify((readDoc('spertahp_projects/m1') as { collaborators: object[] }).collaborators.slice(1));
+  const BEN = '{"userId":"ben","role":"editor","isVoting":true}';
+  const REFRESHES: Record<string, { start: () => void; after: string }> = {
+    'a role': { start: () => fireEvent.change(screen.getByLabelText('Role for ben'), { target: { value: 'viewer' } }), after: '[{"userId":"ben","role":"viewer","isVoting":true}]' },
+    'a Voting box': { start: () => fireEvent.click(screen.getByLabelText('Voting rights for ben')), after: '[{"userId":"ben","role":"editor","isVoting":false}]' },
+    'a removal': { start: () => fireEvent.click(screen.getByRole('button', { name: 'Remove' })), after: '[]' },
+    'an invitation': {
+      start: () => {
+        fireEvent.change(screen.getByLabelText('Email addresses to invite'), { target: { value: 'cat@example.com' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      },
+      after: `[${BEN}]`,
+    },
+  };
+  it.each(Object.keys(REFRESHES))('%s: the one opened since stays, with what is being typed in it', async (name) => {
+    vi.stubGlobal('confirm', () => true);
+    let answerInvite = () => {};
+    vi.spyOn(callablesModule, 'callSendInvitationEmail').mockImplementation(() =>
+      new Promise((r) => { answerInvite = () => r({ added: [], invited: ['cat@example.com'], failed: [] }); }));
+    await sharing();
+    expect(sharedWith()).toBe(`[${BEN}]`);
+    fake.holdGets = 'spertahp_projects/m1';
+    await act(async () => REFRESHES[name]!.start());
+    await openOther();
+    await act(async () => { titleField().focus(); fireEvent.change(titleField(), { target: { value: 'Other, half ty' } }); });
+    const field = titleField();
+    fake.events = [];
+    await act(async () => { answerInvite(); releaseGets(); });
+    await flush();
+    expect(sharedWith(), 'the change itself is made').toBe(REFRESHES[name]!.after);
+    expect(h1()).toBe('Other');
+    expect(titleField(), 'the same field').toBe(field);
+    expect(field.value).toBe('Other, half ty');
+    await act(async () => fireEvent.blur(field));
+    await flush();
+    expect([storedMeta('account', 'm1').title, storedMeta('account', 'm2').title]).toEqual(['Plan', 'Other, half ty']);
+  });
+
+  it('one that was already reading when its decision went shows nothing either', async () => {
+    const local = new LocalStorageAdapter();
+    const { result } = renderHook(() => useAHP('u'), { wrapper: ({ children }) => <TestProvidersWithAdapter adapter={local}>{children}</TestProvidersWithAdapter> });
+    await act(async () => { await result.current.createModel('A', ''); });
+    const id = result.current.modelId!;
+    const stored = await local.getModel(id);
+    let answer = () => {};
+    local.getModel = () => new Promise((r) => { answer = () => r(stored); });
+    let refresh: Promise<void> = Promise.resolve();
+    act(() => { refresh = result.current.loadModel(id, true); });
+    await act(async () => { await result.current.deleteModel(); });
+    expect(result.current.modelId).toBeNull();
+    await act(async () => { answer(); await refresh; });
+    expect(result.current.modelId).toBeNull();
+  });
+});
+
 describe('an account: while a new decision is slow to be made', () => {
   it('there is nothing to type a title into, so the one that was open keeps its own', async () => {
     await openPlan('account', PLAN);
@@ -235,17 +309,128 @@ describe('an account: what follows a save reaches only the decision that was sav
     expect(storedMeta('account', 'm2').synthesisStatus).toBe('current');
   });
 
-  it('a Leave or a Delete of the open decision that ends after another was opened does not close that one', async () => {
+  it.each(['Manage', 'its tile'])('a Delete of the open decision, from %s, that ends after another was opened does not close that one', async (from) => {
     vi.stubGlobal('confirm', () => true);
     await openPlan('account', PLAN, OTHER);
-    await go('Manage');
+    await go(from === 'Manage' ? 'Manage' : 'Decisions');
+    await flush();
     fake.writes = 'late';
-    await click('Delete Decision');
+    await click(from === 'Manage' ? 'Delete Decision' : 'Delete decision: Plan');
     await openOther();
     await act(async () => answerWrites());
     await flush();
     expect(readDoc('spertahp_projects/m1')).toBeUndefined();
     expect(h1()).toBe('Other');
   });
+
+  it('a Leave of the open decision that ends after another was opened does not close that one', async () => {
+    fake.listen = true;
+    await openPlan('account', { ...PLAN, as: 'editor' }, OTHER);
+    await go('Manage');
+    fake.holdGets = 'spertahp_projects/m1';
+    await click('Leave decision');
+    const dialog = document.querySelector('[role=alertdialog], [role=dialog][aria-modal]') as HTMLElement;
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /^Leave/ })); });
+    await openOther();
+    await act(async () => releaseGets());
+    await flush();
+    expect(Object.keys(readDoc('spertahp_projects/m1')!['members'] as object)).not.toContain('ana');
+    expect(h1()).toBe('Other');
+  });
+
+  it('a comparison refused after another decision was opened: "Save failed" is not said there', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openPlan('account', { id: 'm1', title: 'Plan', as: 'viewer' }, OTHER);
+    await go('Compare');
+    await rate();
+    fake.writes = 'late';
+    await openOther();
+    await act(async () => answerWrites());
+    await flush();
+    await go('Results');
+    expect(h1()).toBe('Other');
+    expect(body()).toMatch(NONE);
+  });
 });
 
+describe('an opening', () => {
+  it('that is overtaken by New Decision shows nothing when its answer comes', async () => {
+    await openPlan('account', PLAN, OTHER);
+    await go('Decisions');
+    await flush();
+    fake.holdGets = 'spertahp_projects/m2';
+    await openTile('Other');
+    await go('Decisions');
+    await flush();
+    await click('New Decision');
+    expect(h1()).toBe('Untitled decision');
+    await act(async () => releaseGets());
+    await flush();
+    expect(h1()).toBe('Untitled decision');
+  });
+
+  it('is listened to while it is read, so its parts cost one round trip, and once when it is open', async () => {
+    const local = new LocalStorageAdapter();
+    let active = 0;
+    let whileRead = 0;
+    local.subscribeModel = () => { active++; return () => { active--; }; };
+    const getModel = local.getModel.bind(local);
+    local.getModel = (id) => { whileRead = active; return getModel(id); };
+    const { result } = renderHook(() => useAHP('u'), { wrapper: ({ children }) => <TestProvidersWithAdapter adapter={local}>{children}</TestProvidersWithAdapter> });
+    await act(async () => { await result.current.createModel('A', ''); });
+    const id = result.current.modelId!;
+    act(() => result.current.closeModel());
+    expect(active).toBe(0);
+    await act(async () => { await result.current.loadModel(id); });
+    expect(whileRead).toBe(1);
+    expect(active).toBe(1);
+  });
+
+  it('is not made by a snapshot that arrives as its decision closes', async () => {
+    const local = new LocalStorageAdapter();
+    let late: (d: unknown) => void = () => {};
+    local.subscribeModel = (_id, cb) => { late = cb; return () => {}; };
+    const { result } = renderHook(() => useAHP('u'), { wrapper: ({ children }) => <TestProvidersWithAdapter adapter={local}>{children}</TestProvidersWithAdapter> });
+    await act(async () => { await result.current.createModel('A', ''); });
+    const snapshot = { ...(await local.getModel(result.current.modelId!))!.meta, title: 'B', criteria: [], alternatives: [], collaborators: [], responses: {}, synthesis: null };
+    act(() => late(snapshot));
+    expect(result.current.model!.title, 'control: while it is open, a snapshot is shown').toBe('B');
+    act(() => result.current.closeModel());
+    act(() => late(snapshot));
+    expect(result.current.modelId).toBeNull();
+  });
+});
+
+describe.each(STORES)('deleting the open decision from its tile closes it (%s)', (store) => {
+  it('and another decision’s tile leaves it open', async () => {
+    vi.stubGlobal('confirm', () => true);
+    fake.listen = true;
+    await openPlan(store, PLAN, OTHER);
+    await go('Decisions');
+    await flush();
+    await click('Delete decision: Other');
+    await go('Decision');
+    expect(h1()).toBe('Plan');
+    await go('Decisions');
+    await flush();
+    await click('Delete decision: Plan');
+    for (const page of ['Decision', 'Results', 'Compare']) {
+      await go(page);
+      expect(h1(), page).toBe('No decision open');
+    }
+    expect(screen.queryByRole('button', { name: 'Manage' }), 'Manage is offered only for an open decision').toBeNull();
+  });
+});
+
+describe.each(STORES)('a changed factor (%s)', (store) => {
+  it('marks current results out of date', async () => {
+    await openPlan(store, PLAN);
+    await runPlan();
+    await go('Decision');
+    await typeInto(factorField(1), 'Price');
+    await flush();
+    expect(storedMeta(store, 'm1').synthesisStatus).toBe('out_of_date');
+    await go('Results');
+    expect(pageText()).toContain('comparisons changed');
+  });
+});

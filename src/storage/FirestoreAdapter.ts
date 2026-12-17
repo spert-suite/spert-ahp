@@ -159,6 +159,16 @@ const _relationHolds: [_MissingFromFirestoreModelDoc] extends [never]
   : ['ModelDoc key absent from FirestoreModelDoc:', _MissingFromFirestoreModelDoc] = true;
 void _relationHolds;
 
+/** Comparison saves that go out in one write (saveComparisons). */
+interface ComparisonBatch {
+  /** The Firestore instance it reads from. */
+  db: unknown;
+  layers: Map<string, ComparisonMap>;
+  /** Its read has not answered yet, so another save can still join it. */
+  reading: boolean;
+  written: Promise<void>;
+}
+
 function requireDb() {
   const db = getDb();
   if (!db) throw new Error('FirestoreAdapter: Firestore is not initialized (missing VITE_FIREBASE_* env vars)');
@@ -774,12 +784,12 @@ class FirestoreAdapterCore implements StorageAdapter {
   // ─── Comparisons ───────────────────────────────────────────
 
   /**
-   * The last comparison save of each decision that has not yet handed its write to the SDK (v0.23.3, R1). A save reads
-   * the whole response and writes it back, so two started together (Decision Factors stays mounted under a chosen
-   * factor) must not both read before either has written: the second would erase the first. They take turns up to the
-   * write being queued, not up to its answer, which offline never comes; a later read includes a queued write.
+   * The last batch of comparison saves, by decision and person (v0.23.3, R1). A save reads the whole response and
+   * writes it back, so of two started together (Decision Factors stays mounted under a chosen factor) the second must
+   * not write over the first. Saves that start while the first is still reading go out in its ONE write. They do not go
+   * one after the other: the second would still be reading when a closing tab is gone.
    */
-  private comparisonTurns = new Map<string, Promise<unknown>>();
+  private comparisonBatches = new Map<string, ComparisonBatch>();
 
   async saveComparisons(
     modelId: string,
@@ -795,52 +805,62 @@ class FirestoreAdapterCore implements StorageAdapter {
       }
     }
 
-    // The reference is made now, before any turn is waited for: a save whose turn comes after its session has ended
-    // then meets that session's ended instance and is refused, and never goes out under the next person's.
-    const ref = docRef(modelId);
-    const merge = () => this.queueComparisons(ref, modelId, userId, layer, comparisons);
-    const before = this.comparisonTurns.get(modelId);
-    const queued = before ? before.then(merge, merge) : merge();
-    this.comparisonTurns.set(modelId, queued);
-    try {
-      await (await queued).written;
-    } finally {
-      if (this.comparisonTurns.get(modelId) === queued) this.comparisonTurns.delete(modelId);
+    const key = `${modelId}/${userId}`;
+    const db = requireDb();
+    const last = this.comparisonBatches.get(key);
+    // Only a read of this same instance is joined: one that a session's end has cut off would take this save with it.
+    if (last?.reading && last.db === db) {
+      last.layers.set(layer, { ...last.layers.get(layer), ...comparisons });
+      return last.written;
     }
+    // The reference is made now, before the read: if the session ends meanwhile, the write meets that session's ended
+    // instance and is refused, and never goes out under the next person's.
+    const ref = docRef(modelId);
+    const batch: ComparisonBatch = { db, layers: new Map([[layer, comparisons]]), reading: true, written: Promise.resolve() };
+    batch.written = this.writeComparisons(ref, modelId, userId, batch);
+    this.comparisonBatches.set(key, batch);
+    return batch.written;
   }
 
-  /** Resolves once the merged write is queued; `written` is the write itself. */
-  private async queueComparisons(
+  /**
+   * One read, and one write of every layer in the batch when it has answered. The batch closes in the same step as the
+   * write is queued, so a save either is in it by then, or reads after this write and includes it.
+   */
+  private async writeComparisons(
     ref: ReturnType<typeof docRef>,
     modelId: string,
     userId: string,
-    layer: string,
-    comparisons: ComparisonMap,
-  ): Promise<{ written: Promise<void> }> {
+    batch: ComparisonBatch,
+  ): Promise<void> {
     // Read existing response to merge comparisons in (Firestore dot-path
     // updates replace whole map fields, so we need to merge client-side)
-    const snap = await getDoc(ref);
+    let snap: Awaited<ReturnType<typeof getDoc>>;
+    try {
+      snap = await getDoc(ref);
+    } finally {
+      batch.reading = false;
+    }
     if (!snap.exists()) throw new Error(`Model ${modelId} not found`);
     const d = snap.data() as FirestoreModelDoc;
     const existing = d.responses?.[userId];
     if (!existing) throw new Error(`Response for ${userId} not found`);
 
     const nextResponse: ResponseDoc = { ...existing, lastModifiedAt: Date.now() };
-    if (layer === 'criteria') {
-      nextResponse.criteriaMatrix = { ...existing.criteriaMatrix, ...comparisons };
-    } else {
-      nextResponse.alternativeMatrices = {
-        ...(existing.alternativeMatrices ?? {}),
-        [layer]: { ...(existing.alternativeMatrices?.[layer] ?? {}), ...comparisons },
-      };
+    for (const [layer, comparisons] of batch.layers) {
+      if (layer === 'criteria') {
+        nextResponse.criteriaMatrix = { ...existing.criteriaMatrix, ...comparisons };
+      } else {
+        nextResponse.alternativeMatrices = {
+          ...(nextResponse.alternativeMatrices ?? {}),
+          [layer]: { ...(existing.alternativeMatrices?.[layer] ?? {}), ...comparisons },
+        };
+      }
     }
 
-    return {
-      written: updateDoc(ref, {
-        [`responses.${userId}`]: nextResponse,
-        updatedAt: new Date().toISOString(),
-      }),
-    };
+    await updateDoc(ref, {
+      [`responses.${userId}`]: nextResponse,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   async getComparisons(modelId: string, userId: string, layer: string): Promise<ComparisonMap> {

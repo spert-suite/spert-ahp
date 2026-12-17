@@ -197,10 +197,10 @@ export function useMatrix({
   }, [flush]);
 
   // E2 (Pass 4): Explicit cancel via sign-out registry.
-  // ComparisonPanel stays mounted when the user signs out on the Compare tab —
-  // it renders an empty-state message rather than unmounting. The unmount-cleanup
-  // above does not fire in that case. This registry callback guarantees
-  // cancellation regardless of component lifecycle.
+  // The sign-out cancels at once, whatever the component does. It also closes the
+  // decision, and the matrix ends with it (v0.23.3), so the unmount clean-up above
+  // runs too. What keeps that one from sending is its own check that the session
+  // has not ended; do not take it out because of this callback.
   useEffect(() => {
     const deregister = registerSignOutCleanup(() => {
       if (debounceTimer.current) {
