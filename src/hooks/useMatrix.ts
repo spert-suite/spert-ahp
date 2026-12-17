@@ -5,6 +5,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { registerSignOutCleanup } from '../lib/signOutCleanupRegistry'; // Pass 4
 import { registerFlushParticipant } from '../account/pendingWrites';
+import { sessionGeneration } from '../account/sessionEnd';
 import { llsmWeights, checkConnectivity, buildMatrix, comparisonsWithin } from '../core/math/matrix';
 import { consistencyRatio } from '../core/math/consistency';
 import { principalEigenvector } from '../core/math/eigenvector';
@@ -61,6 +62,17 @@ export function useMatrix({
   const layerRef = useRef(layer);
   layerRef.current = layer;
   /* eslint-enable react-hooks/refs */
+
+  /**
+   * Sends the matrix to be saved. What is sent becomes the content last seen from the prop (v0.23.3, R2): the page's
+   * copy takes it in the same step, so a prop that then says otherwise is news (the save was refused, or a peer's
+   * change) and is shown.
+   */
+  const send = useCallback((saved: ComparisonMap) => {
+    debounceTimer.current = null; // before the save: required by A2 debounce guard
+    prevInitialRef.current = JSON.stringify(saved);
+    onSaveRef.current?.(layerRef.current, saved);
+  }, []);
 
   const recompute = useCallback((stored: ComparisonMap) => {
     // Only keys that fit this matrix reach the maths — see comparisonsWithin.
@@ -127,14 +139,11 @@ export function useMatrix({
       recompute(next);
 
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
-      debounceTimer.current = setTimeout(() => {
-        onSaveRef.current?.(layerRef.current, next);
-        debounceTimer.current = null; // null after fire — required by A2 debounce guard
-      }, DEBOUNCE_MS);
+      debounceTimer.current = setTimeout(() => send(next), DEBOUNCE_MS);
 
       return next;
     });
-  }, [recompute]);
+  }, [recompute, send]);
 
   const removeComparison = useCallback((i: number, j: number) => {
     setComparisonsState((prev) => {
@@ -143,14 +152,11 @@ export function useMatrix({
       recompute(next);
 
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
-      debounceTimer.current = setTimeout(() => {
-        onSaveRef.current?.(layerRef.current, next);
-        debounceTimer.current = null; // null after fire — required by A2 debounce guard
-      }, DEBOUNCE_MS);
+      debounceTimer.current = setTimeout(() => send(next), DEBOUNCE_MS);
 
       return next;
     });
-  }, [recompute]);
+  }, [recompute, send]);
 
   // D2 (Pass 3): Idempotent flush — fires onSave with current state if a timer
   // is pending, then clears the timer. No-op when nothing is pending.
@@ -160,10 +166,9 @@ export function useMatrix({
   const flush = useCallback(() => {
     if (debounceTimer.current) {
       clearTimeout(debounceTimer.current);
-      debounceTimer.current = null;
-      onSaveRef.current?.(layerRef.current, comparisonsRef.current);
+      send(comparisonsRef.current);
     }
-  }, []); // empty deps — reads via refs
+  }, [send]); // stable — reads via refs
 
   // D2 (Pass 3): Flush on tab close or bfcache entry.
   // pagehide fires on both bfcache entry (event.persisted=true) and true unload.
@@ -179,16 +184,17 @@ export function useMatrix({
     };
   }, [flush]);
 
-  // Cancel (not flush) on unmount. Unmount may be triggered by sign-out (revoked
-  // credentials) or tab switching (pagehide already handled that path).
+  // Save (not cancel) on unmount (v0.23.3, R1). The matrix goes away with its factor, its page or its decision, and a
+  // comparison still in its pause used to go with it, unsaved and unsaid. It is saved to the decision and the factor it
+  // was made in: ComparisonPanel mounts a new matrix for each, so the latest onSave and layer are still this one's.
+  // Not after the session it was made in has ended: that sign-out has already saved, held or dropped it.
   useEffect(() => {
+    const session = sessionGeneration();
     return () => {
-      if (debounceTimer.current) {
-        clearTimeout(debounceTimer.current);
-        debounceTimer.current = null;
-      }
+      if (sessionGeneration() === session) flush();
+      else if (debounceTimer.current) clearTimeout(debounceTimer.current);
     };
-  }, []);
+  }, [flush]);
 
   // E2 (Pass 4): Explicit cancel via sign-out registry.
   // ComparisonPanel stays mounted when the user signs out on the Compare tab —
@@ -236,7 +242,8 @@ export function useMatrix({
     if (!isFirstRun && debounceTimer.current !== null) return; // defer — don't update ref
     prevInitialRef.current = sig;
     if (!isFirstRun) setComparisonsState(initialComparisons);
-    if (Object.keys(initialComparisons).length > 0) recompute(initialComparisons);
+    // An empty map too, once mounted (v0.23.3): a first pair whose save was refused takes its weights with it.
+    if (!isFirstRun || Object.keys(initialComparisons).length > 0) recompute(initialComparisons);
   }, [initialComparisons, recompute]);
 
   return { comparisons, weights, cr, connectivity, converged, setComparison, removeComparison };

@@ -26,8 +26,16 @@ export interface FakeState {
    * so a list read earlier stays cached, contract §9.4, C3).
    */
   offline: boolean;
-  /** Writes never settle (offline writes under memoryLocalCache), or reject `unavailable`. */
-  writes: 'ok' | 'hang' | 'fail';
+  /**
+   * Writes never settle (offline writes under memoryLocalCache), or reject `unavailable`. 'late' (v0.23.3): a write is
+   * seen by every later read at once, as the SDK's own view has it, and is answered only by `answerWrites()`: a slow
+   * connection, or one that is away and comes back.
+   */
+  writes: 'ok' | 'hang' | 'fail' | 'late';
+  /** v0.23.3: hold every `getDoc` of this path until `releaseGets()` (a decision that is slow to open). */
+  holdGets: string | null;
+  /** v0.23.3: `onSnapshot` listens: the document at once, after each settled write, and again when one is refused. */
+  listen: boolean;
   /** Every write that reached the "server", in order: `set|update|delete <path>`. Refused writes are not logged. */
   log: string[];
   /** Hold every `getDoc` of a `users/*` path until `releaseUsersRead()` (an asynchronous Terms check, T8). */
@@ -43,6 +51,8 @@ export const fake: FakeState = {
   authUid: null,
   offline: false,
   writes: 'ok',
+  holdGets: null,
+  listen: false,
   log: [],
   holdUsersReads: false,
   events: [],
@@ -50,6 +60,49 @@ export const fake: FakeState = {
 };
 
 let heldUserReads: (() => void)[] = [];
+let heldGets: (() => void)[] = [];
+/** The answers 'late' writes are waiting for, in order. */
+let lateAnswers: (() => void)[] = [];
+
+/** Answers every 'late' write so far, in order; writes made from now on are answered at once. */
+export function answerWrites(): void {
+  fake.writes = 'ok';
+  const answers = lateAnswers;
+  lateAnswers = [];
+  answers.forEach((f) => f());
+  for (const path of listeners.keys()) notify(path);
+}
+export function releaseGets(): void {
+  fake.holdGets = null;
+  const waiting = heldGets;
+  heldGets = [];
+  waiting.forEach((f) => f());
+}
+
+// ── Listeners (v0.23.3; only while `fake.listen`) ──────────────────────────────────────────────────────────────────
+
+interface Listener {
+  next: (s: unknown) => void;
+  err?: (e: Error) => void;
+}
+const listeners = new Map<string, Set<Listener>>();
+
+/** Tells the listeners of `path`, a moment later, unless a write is still unanswered (the app skips those echoes). */
+function notify(path: string): void {
+  setTimeout(() => {
+    const here = listeners.get(path);
+    if (!here || lateAnswers.length > 0) return;
+    const [col, id] = path.split('/') as [string, string];
+    const ref: DocRef = { kind: 'doc', path, id, col };
+    const data = fake.docs.get(path);
+    if (canGet(ref, data)) {
+      here.forEach((l) => l.next({ ...snap(ref, data), metadata: { hasPendingWrites: false, fromCache: false } }));
+      return;
+    }
+    listeners.delete(path); // as the SDK: an error ends the listener
+    here.forEach((l) => l.err?.(denied()));
+  }, 0);
+}
 
 // ── Instances (v0.23.2, contract §8 step 2, P2; Story Map's R7 M2 and M3, this repo's design review -12) ──────────────
 
@@ -101,6 +154,11 @@ export function resetFake(): void {
   fake.authUid = null;
   fake.offline = false;
   fake.writes = 'ok';
+  fake.holdGets = null;
+  fake.listen = false;
+  heldGets = [];
+  lateAnswers = [];
+  listeners.clear();
   fake.log = [];
   fake.holdUsersReads = false;
   fake.events = [];
@@ -113,6 +171,12 @@ export function resetFake(): void {
 
 export function seedDoc(path: string, data: Data): void {
   fake.docs.set(path, structuredClone(data));
+}
+
+/** v0.23.3: someone else's write lands: these fields of the document change, and its listeners are told. */
+export function writeElsewhere(path: string, patch: Data): void {
+  fake.docs.set(path, { ...fake.docs.get(path), ...structuredClone(patch) });
+  notify(path);
 }
 
 export function readDoc(path: string): Data | undefined {
@@ -221,6 +285,16 @@ function settle<T>(value: () => T, db?: FakeDb | null): Promise<T> {
   if (db && db.ended) return Promise.reject(ended());
   if (fake.writes === 'hang') return new Promise<T>(() => {});
   if (fake.writes === 'fail') return Promise.reject(unavailable());
+  if (fake.writes === 'late') {
+    let error: unknown = null;
+    let result: T | undefined;
+    try {
+      result = value();
+    } catch (e) {
+      error = e;
+    }
+    return new Promise<T>((resolve, reject) => lateAnswers.push(() => (error ? reject(error) : resolve(result as T))));
+  }
   try {
     return Promise.resolve(value());
   } catch (e) {
@@ -230,6 +304,7 @@ function settle<T>(value: () => T, db?: FakeDb | null): Promise<T> {
 
 function commitWrite(ref: DocRef, next: Data | null): void {
   const existing = fake.docs.get(ref.path);
+  notify(ref.path); // a refusal too: the SDK then shows the listener what the server holds
   if (!canWrite(ref, existing, next)) throw denied();
   if (next === null) {
     fake.docs.delete(ref.path);
@@ -316,6 +391,7 @@ export const firestoreModule = {
         inFlight.set(db, [...(inFlight.get(db) ?? []), reject]);
       });
     }
+    if (fake.holdGets === ref.path) await new Promise<void>((resolve) => heldGets.push(resolve));
     const existing = fake.docs.get(ref.path);
     if (!canGet(ref, existing)) throw denied();
     return snap(ref, existing);
@@ -387,7 +463,15 @@ export const firestoreModule = {
       return r;
     });
   },
-  onSnapshot(_ref: DocRef, _next: unknown, _err?: unknown) {
-    return () => {};
+  onSnapshot(ref: DocRef, next: Listener['next'], err?: Listener['err']) {
+    if (!fake.listen) return () => {};
+    const one: Listener = { next, err };
+    const here = listeners.get(ref.path) ?? new Set<Listener>();
+    here.add(one);
+    listeners.set(ref.path, here);
+    notify(ref.path);
+    return () => {
+      here.delete(one);
+    };
   },
 };

@@ -487,11 +487,18 @@ export type AHPAction =
   | { type: 'SET_STRUCTURE'; payload: StructureDoc }
   | { type: 'SET_COLLABORATORS'; payload: CollaboratorDoc[] }
   | { type: 'SET_RESPONSE'; payload: { userId: string; response: ResponseDoc } }
+  | { type: 'SET_RESPONSES'; payload: Record<string, ResponseDoc> }
   | { type: 'SET_SYNTHESIS'; payload: SynthesisBundle }
   | { type: 'SET_LOADING'; payload: boolean }
   | { type: 'SET_ERROR'; payload: string }
   | { type: 'UPDATE_MODEL'; payload: Partial<ModelDoc> }
   | { type: 'SET_MEMBERSHIP'; payload: DecisionMembership | null }
+  /** v0.23.3 (R1): merged into the page's copy as it is when this is reduced, not as it was when the save began. */
+  | { type: 'MERGE_COMPARISONS'; payload: { userId: string; layer: string; comparisons: ComparisonMap } }
+  /** v0.23.3 (R3): a decision is being opened: any OTHER open decision closes first; the same one stays. */
+  | { type: 'OPENING'; payload: string }
+  /** v0.23.3 (R1, R3): applied only while `modelId` is the open decision, so nothing of one reaches another. */
+  | { type: 'IN_DECISION'; modelId: string; action: AHPAction }
   | { type: 'RESET' };
 
 // ─── Validation ──────────────────────────────────────────────

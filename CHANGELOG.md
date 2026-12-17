@@ -1,5 +1,22 @@
 # SPERT® AHP — Changelog
 
+## v0.23.3 (December 17, 2026)
+
+Results always belong to the decision you have open, and comparisons are no longer lost when you move on.
+
+### Fixed
+- **Results no longer show another decision's scores.** If you opened a decision that had results, and then one that had none, the Results page showed the first decision's scores against the second one's factors and alternatives.
+- **Comparisons are no longer lost when you move on quickly.** If you left the Compare page, or went from one factor to another, within a second and a half of setting a comparison, it wasn't saved, and AHP didn't say so. Several set in quick succession could be lost together. They're now saved when you leave.
+- **Two quick changes to your factors or alternatives are both kept.** In your account, a second change made before the first had finished saving could undo it. For example, if you renamed one factor and removed another straight away, the new name could be lost.
+- **Changing a title or goal back while you're offline now works.** Your account used to keep the version you had undone.
+
+### Notes
+- **Please check decisions you made with earlier versions.** Comparisons that were lost can't be recovered.
+  - Open Decision Factors and each factor on the Compare page. Look for pairs marked "Not set", and check that the pairs you changed most recently show what you chose.
+  - Open Results. If it says "No synthesis results yet", any scores you saw there before may have belonged to another decision.
+  - If you correct anything, run the synthesis again. In a shared decision, each person checks their own comparisons, and the owner runs the synthesis.
+- If an AHP tab has been open since before this release, reload it.
+
 ## v0.23.2 (December 10, 2026)
 
 Moving decisions into your account and signing out are safer when more than one tab, or more than one person, uses this browser.

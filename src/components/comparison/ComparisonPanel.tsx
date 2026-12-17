@@ -74,7 +74,15 @@ interface ComparisonPanelProps {
   userId: string;
 }
 
+/**
+ * The matrices end with their decision (v0.23.3, R1): another decision gets new ones, so a comparison is saved to the
+ * decision that was on screen when it was set, and nothing of it is shown in the next.
+ */
 export default function ComparisonPanel({ ahpState, userId }: ComparisonPanelProps) {
+  return <DecisionComparisons key={ahpState.modelId ?? ''} ahpState={ahpState} userId={userId} />;
+}
+
+function DecisionComparisons({ ahpState, userId }: ComparisonPanelProps) {
   const [activeLayer, setActiveLayer] = useState('criteria');
 
   const structure = ahpState.structure;

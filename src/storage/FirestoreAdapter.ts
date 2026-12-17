@@ -23,7 +23,7 @@ import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/cal
 import { createResponseDoc } from '../core/models/AHPModel';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
-import { trackWrite, type WriteMeta } from '../account/pendingWrites';
+import { rememberDecision, trackWrite, type WriteMeta } from '../account/pendingWrites';
 import { guardWrite } from '../account/session';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import {
@@ -773,6 +773,14 @@ class FirestoreAdapterCore implements StorageAdapter {
 
   // ─── Comparisons ───────────────────────────────────────────
 
+  /**
+   * The last comparison save of each decision that has not yet handed its write to the SDK (v0.23.3, R1). A save reads
+   * the whole response and writes it back, so two started together (Decision Factors stays mounted under a chosen
+   * factor) must not both read before either has written: the second would erase the first. They take turns up to the
+   * write being queued, not up to its answer, which offline never comes; a later read includes a queued write.
+   */
+  private comparisonTurns = new Map<string, Promise<unknown>>();
+
   async saveComparisons(
     modelId: string,
     userId: string,
@@ -787,9 +795,31 @@ class FirestoreAdapterCore implements StorageAdapter {
       }
     }
 
+    // The reference is made now, before any turn is waited for: a save whose turn comes after its session has ended
+    // then meets that session's ended instance and is refused, and never goes out under the next person's.
+    const ref = docRef(modelId);
+    const merge = () => this.queueComparisons(ref, modelId, userId, layer, comparisons);
+    const before = this.comparisonTurns.get(modelId);
+    const queued = before ? before.then(merge, merge) : merge();
+    this.comparisonTurns.set(modelId, queued);
+    try {
+      await (await queued).written;
+    } finally {
+      if (this.comparisonTurns.get(modelId) === queued) this.comparisonTurns.delete(modelId);
+    }
+  }
+
+  /** Resolves once the merged write is queued; `written` is the write itself. */
+  private async queueComparisons(
+    ref: ReturnType<typeof docRef>,
+    modelId: string,
+    userId: string,
+    layer: string,
+    comparisons: ComparisonMap,
+  ): Promise<{ written: Promise<void> }> {
     // Read existing response to merge comparisons in (Firestore dot-path
     // updates replace whole map fields, so we need to merge client-side)
-    const snap = await getDoc(docRef(modelId));
+    const snap = await getDoc(ref);
     if (!snap.exists()) throw new Error(`Model ${modelId} not found`);
     const d = snap.data() as FirestoreModelDoc;
     const existing = d.responses?.[userId];
@@ -805,10 +835,12 @@ class FirestoreAdapterCore implements StorageAdapter {
       };
     }
 
-    await updateDoc(docRef(modelId), {
-      [`responses.${userId}`]: nextResponse,
-      updatedAt: new Date().toISOString(),
-    });
+    return {
+      written: updateDoc(ref, {
+        [`responses.${userId}`]: nextResponse,
+        updatedAt: new Date().toISOString(),
+      }),
+    };
   }
 
   async getComparisons(modelId: string, userId: string, layer: string): Promise<ComparisonMap> {
@@ -860,6 +892,7 @@ class FirestoreAdapterCore implements StorageAdapter {
 
   subscribeModel(modelId: string, callback: (data: unknown) => void): () => void {
     if (!getDb()) return () => {};
+    rememberDecision(modelId); // open (again): its edits are kept track of, whatever was forgotten before
     return onSnapshot(
       docRef(modelId),
       (snap) => {

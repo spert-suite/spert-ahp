@@ -9,6 +9,7 @@ import {
   runSignOutCleanup,
   clearSignOutCleanupRegistry,
 } from '../../lib/signOutCleanupRegistry';
+import { endSession } from '../../account/sessionEnd';
 import type { ComparisonMap } from '../../types/ahp';
 import { MAX_COMPARISON_ITEMS } from '../../core/models/constants';
 import { computeSynthesis } from '../synthesisPipeline';
@@ -182,6 +183,39 @@ describe('useMatrix', () => {
     await runSignOutCleanup();
 
     // Advance past the 1500ms debounce window — timer must have been cancelled.
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  // ── v0.23.3 (R1): the matrix goes away while a comparison waits ────────────
+  it('R1: unmount saves a waiting comparison at once, and once', () => {
+    vi.useFakeTimers();
+    const mockSave = vi.fn();
+    const { result, unmount } = renderHook(() => useMatrix({ n: 3, tier: 1, layer: 'Cost', onSave: mockSave }));
+    act(() => { result.current.setComparison(0, 1, 3); });
+    unmount();
+    expect(mockSave.mock.calls).toEqual([['Cost', { '0,1': 3 }]]);
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('R1: unmount with nothing waiting saves nothing', () => {
+    vi.useFakeTimers();
+    const mockSave = vi.fn();
+    const { result, unmount } = renderHook(() => useMatrix({ n: 3, tier: 1, layer: 'Cost', onSave: mockSave }));
+    act(() => { result.current.setComparison(0, 1, 3); });
+    act(() => { vi.advanceTimersByTime(1500); });
+    unmount();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('R1: unmount after the session has ended sends nothing: the sign-out has saved, held or dropped it', () => {
+    vi.useFakeTimers();
+    const mockSave = vi.fn();
+    const { result, unmount } = renderHook(() => useMatrix({ n: 3, tier: 1, layer: 'Cost', onSave: mockSave }));
+    act(() => { result.current.setComparison(0, 1, 3); });
+    endSession();
+    unmount();
     act(() => { vi.advanceTimersByTime(2000); });
     expect(mockSave).not.toHaveBeenCalled();
   });

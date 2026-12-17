@@ -91,13 +91,16 @@ export default function App() {
   // driven explicitly by DashboardPanel via onDecisionOpened so that
   // re-clicking the already-loaded card still navigates — relying on a
   // null→truthy transition would silently no-op in that case.
-  const prevModelIdRef = useRef<string | null | undefined>(ahpState.modelId);
+  // Opening or creating another decision also closes the open one (v0.23.3, R3), but in the same step as the page
+  // changes to Decision; a close from under the user leaves the page as it was.
+  const prevRef = useRef({ modelId: ahpState.modelId, page: activePage });
   useEffect(() => {
-    const prev = prevModelIdRef.current;
-    if (prev && !ahpState.modelId && (activePage === 'Manage' || activePage === 'Decision')) {
+    const prev = prevRef.current;
+    const closedUnder = prev.modelId && !ahpState.modelId && prev.page === activePage;
+    if (closedUnder && (activePage === 'Manage' || activePage === 'Decision')) {
       setActivePageState('Decisions');
     }
-    prevModelIdRef.current = ahpState.modelId;
+    prevRef.current = { modelId: ahpState.modelId, page: activePage };
   }, [ahpState.modelId, activePage]);
 
   const handleNavigateHome = () => {

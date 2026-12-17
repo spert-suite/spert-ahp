@@ -3,74 +3,146 @@
 // See LICENSE file in the project root for full license text.
 
 /**
- * v0.21.7 (A-01 C): why useAHP.leaveModel cancels nothing before its write. Leave is offered only on the Manage tab;
- * App renders one page at a time, so on Manage ComparisonPanel is unmounted, and useMatrix cancels its 1500 ms save
- * timer on unmount. A comparison typed on Compare just before switching to Manage is therefore never saved after the
- * Leave (which the rules would refuse). If Leave ever moves somewhere a matrix stays mounted, this file fails, and
- * leaveModel must cancel that timer first.
- *
- * ComparisonPanel is a stub that drives the real useMatrix, so the test does not depend on how many items a decision
- * needs before a pair can be rated.
+ * Leaving or deleting a decision (v0.21.7, A-01 C; changed in v0.23.3, R1). Leave and Delete are offered on the Manage
+ * tab and on the Decisions tiles, where no matrix is mounted. Until v0.23.3 a comparison set just before was cancelled
+ * on the way there, so nothing could be pending. Now it is saved on the way, and its save, or the status change that
+ * follows it, may still be on its way when the decision goes. Neither Leave nor Delete waits for it. Once either
+ * succeeds, the decision's registered edits are forgotten: a later sign-out neither asks about it nor holds it.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMatrix } from '../hooks/useMatrix';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
-const onSave = vi.fn();
+vi.mock('firebase/firestore', async () => (await import('./fakes/fakeFirestore')).firestoreModule);
+vi.mock('firebase/auth', async () => (await import('./fakes/fakeAuth')).authModule);
+vi.mock('../lib/firebase', async () => (await import('./fakes/fakeAuth')).firebaseLibModule);
+vi.mock('../lib/callables', async () => (await import('./fakes/fakeCallables')).callablesModule);
 
-vi.mock('../components/comparison/ComparisonPanel', () => ({
-  default: function StubComparisonPanel() {
-    const m = useMatrix({ n: 2, tier: 4, layer: 'criteria', onSave });
-    return (
-      <button type="button" onClick={() => m.setComparison(0, 1, 3)}>
-        Rate a pair
-      </button>
-    );
-  },
-}));
+import { fake, go, held, openPlan, rate, signOutAsks, stored, storedMeta, titleField, typeInto, wait, type Comparable } from './account/comparable';
+import { flush, freshPage, openTile } from './account/harness';
+import { answerWrites, readDoc, seedDoc } from './fakes/fakeFirestore';
+import { FirestoreAdapter } from '../storage/FirestoreAdapter';
+import { hasUnconfirmedWrites, holdPlan } from '../account/pendingWrites';
 
-import App from '../App';
-import { TestProviders } from './test-utils';
-
+const onRefusal = () => {}; // a status change refused because its decision is gone: the app says nothing
+vi.setConfig({ testTimeout: 30_000 }); // real pauses and sign-out waits, on a busy machine too
 beforeEach(() => {
-  onSave.mockClear();
-  localStorage.clear();
-  sessionStorage.clear();
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: false, media: query, onchange: null,
-    addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
-    dispatchEvent: () => false,
-  }));
+  freshPage();
+  fake.listen = true;
+  vi.stubGlobal('confirm', () => true);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  process.on('unhandledRejection', onRefusal);
 });
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); process.off('unhandledRejection', onRefusal); });
 
-const navRow = () => screen.getByRole('navigation');
-const go = (label: string) => fireEvent.click(within(navRow()).getByRole('button', { name: label }));
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const full = { criteria: { '0,1': 3 }, factors: { Cost: { '0,1': 3 }, Risk: { '0,1': 3 } } };
+const plan = (as: Comparable['as']): Comparable => ({ id: 'm1', title: 'Plan', as, comparisons: full, meta: { synthesisStatus: 'current' } });
+const press = async (name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
+const confirmLeave = async () => {
+  const dialog = document.querySelector('[role=alertdialog], [role=dialog][aria-modal]') as HTMLElement;
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /^Leave/ })); });
+};
 
-async function rateOnCompare() {
-  render(<TestProviders><App /></TestProviders>);
-  await screen.findByText(/^Create a decision to name your goal/);
-  fireEvent.click(screen.getByRole('button', { name: 'New Decision' }));
-  await waitFor(() => expect(within(navRow()).queryByRole('button', { name: 'Manage' })).not.toBeNull());
-  go('Compare');
-  fireEvent.click(screen.getByRole('button', { name: 'Rate a pair' }));
-}
+const GONE = {
+  'Delete, from Manage': { as: 'owner', from: 'Manage', act: () => press('Delete Decision') },
+  'Delete, from its tile': { as: 'owner', from: 'Decisions', act: () => press('Delete decision: Plan') },
+  'Leave, from Manage': { as: 'editor', from: 'Manage', act: async () => { await press('Leave decision'); await confirmLeave(); } },
+  'Leave, from its tile': { as: 'editor', from: 'Decisions', act: async () => { await press('Leave decision: Plan'); await confirmLeave(); } },
+} as const;
 
-describe('on the Manage tab, no save is pending for the open decision', () => {
-  it('control: staying on Compare, the debounced save fires', async () => {
-    await rateOnCompare();
-    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1), { timeout: 3000 });
+const isGone = () => {
+  const d = readDoc('spertahp_projects/m1');
+  return d === undefined || !('ana' in (d['members'] as object));
+};
+
+describe('straight after a comparison', () => {
+  it.each(Object.keys(GONE) as (keyof typeof GONE)[])('%s: nothing waits for the save, and a sign-out then asks nothing and holds nothing', async (name) => {
+    const { as, from, act: leave } = GONE[name];
+    await openPlan('account', plan(as));
+    await go('Compare');
+    await rate();
+    fake.writes = 'late'; // the save is on its way, unanswered
+    await go(from);
+    await flush();
+    expect(stored('account', 'm1').criteria, 'saved on the way').toEqual({ '0,1': 5 });
+    await leave();
+    await flush();
+    expect(isGone(), 'gone before the save was answered').toBe(true);
+    await act(async () => answerWrites());
+    await flush();
+    await wait(50);
+    expect(hasUnconfirmedWrites()).toBe(false);
+    expect(await signOutAsks()).toBeNull();
+    expect(held()).toEqual({});
   });
 
-  it('switching to Manage unmounts Compare, and the pending save never fires', async () => {
-    await rateOnCompare();
-    go('Manage');
-    expect(screen.queryByRole('button', { name: 'Rate a pair' }), 'Compare is not mounted on Manage').toBeNull();
-    await wait(2000);
-    expect(onSave).not.toHaveBeenCalled();
+  it('with no connection, Delete and Leave change nothing, and the comparison is still the person’s to keep', async () => {
+    await openPlan('account', plan('editor'));
+    await go('Compare');
+    await rate();
+    fake.writes = 'hang'; // offline, a save waits
+    await go('Manage');
+    await press('Leave decision');
+    fake.writes = 'fail'; // and a Leave is refused
+    await confirmLeave();
+    await flush();
+    expect(screen.getByRole('alert').textContent).toContain('the server could not be reached');
+    expect(isGone()).toBe(false);
+    expect(holdPlan().holds.map((h) => h.bundle.responses['ana']!.criteriaMatrix)).toEqual([{ '0,1': 5 }]);
+  });
+});
+
+describe('a comparison is saved when Compare is left, once', () => {
+  it('on the way to Manage', async () => {
+    await openPlan('account', plan('owner'));
+    await go('Compare');
+    await rate();
+    fake.log = [];
+    await go('Manage');
+    expect(screen.queryByRole('button', { name: /^Set comparison/ }), 'Compare is not mounted on Manage').toBeNull();
+    await wait(1800);
+    expect(stored('account', 'm1').criteria).toEqual({ '0,1': 5 });
+    expect(storedMeta('account', 'm1').synthesisStatus).toBe('out_of_date');
+    expect(fake.log.filter((l) => l.includes('m1'))).toHaveLength(2); // the comparison, then the status
+  });
+});
+
+describe('only the decision that went is forgotten, and only while it is gone', () => {
+  it('another decision’s unsent edit is still asked about', async () => {
+    await openPlan('account', plan('owner'), { id: 'm2', title: 'Other' });
+    await go('Decisions');
+    await flush();
+    await openTile('Other');
+    fake.writes = 'fail';
+    await typeInto(titleField(), 'Other 2');
+    await flush();
+    fake.writes = 'ok';
+    await go('Decisions');
+    await flush();
+    await press('Delete decision: Plan');
+    await flush();
+    expect((await signOutAsks())?.textContent).toContain("Some changes haven't reached your account yet.");
+  });
+
+  it('a decision left, then shared again and opened, has its edits kept track of again', async () => {
+    const shared = plan('editor');
+    await openPlan('account', shared);
+    const again = readDoc('spertahp_projects/m1')!;
+    await go('Manage');
+    await press('Leave decision');
+    await confirmLeave();
+    await flush();
+    const cloud = new FirestoreAdapter('ana');
+    fake.writes = 'fail';
+    await cloud.updateModel('m1', { title: 'x' }).catch(() => {});
+    expect(hasUnconfirmedWrites(), 'gone: not an unsent change').toBe(false);
+    fake.writes = 'ok';
+    seedDoc('spertahp_projects/m1', again);
+    await act(async () => { window.dispatchEvent(new CustomEvent('spert:models-changed')); });
+    await flush();
+    await openTile('Plan');
+    fake.writes = 'fail';
+    await typeInto(titleField(), 'Plan 2');
+    await flush();
+    expect(holdPlan().holds.map((h) => h.bundle.meta.title)).toEqual(['Plan 2']);
   });
 });
