@@ -32,6 +32,9 @@ import type { AHPExportBundle } from '../types/ahp';
  *     every unsent change was such an intent is not held at all.
  *  5. An entry leaves when its own write resolves. A failed whole-value entry also leaves when a later write of the
  *     same kind and decision resolves; a failed edit, delete, leave or member write stays until the session ends.
+ *  6. When a delete or a leave resolves, the decision is gone for this person (v0.23.3): every entry of it, and its
+ *     base, is forgotten, and a write of it made after that (the status change that follows a comparison's save, say) is
+ *     not registered, until the decision is opened again.
  */
 
 export type WriteKind = 'edit' | 'create' | 'replace' | 'reorder' | 'attribution' | 'synthesis' | 'delete' | 'leave' | 'member';
@@ -65,6 +68,8 @@ const WHOLE_VALUE: ReadonlySet<WriteKind> = new Set(['create', 'replace', 'reord
 const entries = new Map<number, Entry>();
 const bases = new Map<string, AHPExportBundle>();
 const participants = new Set<FlushParticipant>();
+/** Rule 6: the decisions this person has deleted or left in this session. */
+const gone = new Set<string>();
 let seq = 0;
 /** Bumped at every session boundary, so a write of an earlier session that settles later changes nothing. */
 let generation = 0;
@@ -91,6 +96,7 @@ function dropBaseIfIdle(modelId: string | undefined): void {
  * sees, a rejection still reaches its own `catch`.
  */
 export function trackWrite<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T> {
+  if (meta.modelId && gone.has(meta.modelId)) return run(); // rule 6
   const id = ++seq;
   const gen = generation;
   setBase(meta);
@@ -104,6 +110,7 @@ export function trackWrite<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T
     () => {
       if (gen !== generation) return;
       entries.delete(id);
+      if (meta.modelId && (meta.kind === 'delete' || meta.kind === 'leave')) forgetDecision(meta.modelId);
       if (WHOLE_VALUE.has(meta.kind)) {
         for (const [k, e] of entries) {
           if (e.state === 'failed' && e.kind === meta.kind && e.modelId === meta.modelId) entries.delete(k);
@@ -119,6 +126,18 @@ export function trackWrite<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T
   );
   entries.set(id, { ...meta, state: 'pending', settled });
   return p;
+}
+
+/** Rule 6: nothing of a decision that is gone is an unsent change. */
+function forgetDecision(modelId: string): void {
+  gone.add(modelId);
+  for (const [k, e] of entries) if (e.modelId === modelId) entries.delete(k);
+  bases.delete(modelId);
+}
+
+/** Rule 6: the decision is open (a person who left one can be invited again), so its writes are registered. */
+export function rememberDecision(modelId: string): void {
+  gone.delete(modelId);
 }
 
 /**
@@ -196,6 +215,7 @@ export function resetPendingWrites(): void {
   generation++;
   entries.clear();
   bases.clear();
+  gone.clear();
 }
 
 export function registerFlushParticipant(p: FlushParticipant): () => void {
