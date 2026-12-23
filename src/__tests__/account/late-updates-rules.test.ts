@@ -219,6 +219,7 @@ describe('R3: what is held of an edit that failed, and of a later one that was a
 
   it('what the later one did not say stays: of a title and a goal, the goal', async () => {
     await refused(() => cloud.updateModel('m1', { title: 'First', goal: 'Mine' }));
+    expect(held()?.meta).toMatchObject({ title: 'First', goal: 'Mine' });
     now({ title: 'Second' });
     await cloud.updateModel('m1', { title: 'Second' });
     now({ title: 'Ben’s', goal: 'Ben’s' });
