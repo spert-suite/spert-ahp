@@ -66,23 +66,23 @@ export const fake: FakeState = {
 };
 
 let heldUserReads: (() => void)[] = [];
-let heldGets: (() => void)[] = [];
+let heldGets: ((error?: Error) => void)[] = [];
 /** The answers 'late' writes are waiting for, in order. */
 let lateAnswers: (() => void)[] = [];
 
-/** Answers every 'late' write so far, in order; writes made from now on are answered at once. */
-export function answerWrites(): void {
-  fake.writes = 'ok';
-  const answers = lateAnswers;
-  lateAnswers = [];
+/** Answers every 'late' write so far, in order, and those made from now on at once; or the first `n`, and no more. */
+export function answerWrites(n?: number): void {
+  if (n === undefined) fake.writes = 'ok';
+  const answers = lateAnswers.splice(0, n ?? lateAnswers.length);
   answers.forEach((f) => f());
   for (const path of listeners.keys()) notify(path);
 }
-export function releaseGets(): void {
+/** Answers the held reads; `failed`: with an error (v0.23.6). */
+export function releaseGets(failed = false): void {
   fake.holdGets = null;
   const waiting = heldGets;
   heldGets = [];
-  waiting.forEach((f) => f());
+  waiting.forEach((f) => f(failed ? unavailable() : undefined));
 }
 
 // ── Listeners (v0.23.3; only while `fake.listen`) ──────────────────────────────────────────────────────────────────
@@ -90,19 +90,35 @@ export function releaseGets(): void {
 interface Listener {
   next: (s: unknown) => void;
   err?: (e: Error) => void;
+  /** v0.23.6, as the SDK: only a listener that asks for them is told when nothing but the metadata has changed. */
+  metadata: boolean;
+  /** The data and the flag it was last told. */
+  told?: { data: string; pending: boolean };
 }
 const listeners = new Map<string, Set<Listener>>();
 
-/** Tells the listeners of `path`, a moment later, unless a write is still unanswered (the app skips those echoes). */
-function notify(path: string): void {
+/**
+ * Tells the listeners of `path`, a moment later, as the SDK does (v0.23.6; measured on the real one): a write made here is
+ * told at once, marked `hasPendingWrites`, and again when it is answered. That second time nothing but the mark has
+ * changed, so a listener that did not ask for metadata is not told.
+ */
+function notify(path: string, own: 'accepted' | 'refused' | null = null): void {
   setTimeout(() => {
     const here = listeners.get(path);
-    if (!here || lateAnswers.length > 0) return;
+    if (!here) return;
     const [col, id] = path.split('/') as [string, string];
     const ref: DocRef = { kind: 'doc', path, id, col };
     const data = fake.docs.get(path);
     if (canGet(ref, data)) {
-      here.forEach((l) => l.next({ ...snap(ref, data), metadata: { hasPendingWrites: false, fromCache: false } }));
+      const json = JSON.stringify(data);
+      const tell = (pending: boolean) => here.forEach((l) => {
+        const silent = l.told?.data === json && (l.told.pending === pending || !l.metadata);
+        l.told = { data: json, pending };
+        if (!silent) l.next({ ...snap(ref, data), metadata: { hasPendingWrites: pending, fromCache: false } });
+      });
+      if (own === 'accepted') tell(true);
+      if (own === 'refused') here.forEach((l) => { l.told = undefined; }); // it had been told what was refused
+      tell(lateAnswers.length > 0);
       return;
     }
     listeners.delete(path); // as the SDK: an error ends the listener
@@ -313,10 +329,12 @@ function settle<T>(value: () => T, db?: FakeDb | null): Promise<T> {
   }
 }
 
-function commitWrite(ref: DocRef, next: Data | null): void {
+function commitWrite(ref: DocRef, next: Data | null, inTransaction = false): void {
   const existing = fake.docs.get(ref.path);
-  notify(ref.path); // a refusal too: the SDK then shows the listener what the server holds
-  if (!canWrite(ref, existing, next)) throw denied();
+  const allowed = canWrite(ref, existing, next);
+  // A refusal too: the SDK then shows the listener what the server holds. A transaction's is told only once it is done.
+  notify(ref.path, inTransaction ? null : allowed ? 'accepted' : 'refused');
+  if (!allowed) throw denied();
   if (next === null) {
     fake.docs.delete(ref.path);
     fake.log.push(`delete ${ref.path}`);
@@ -402,7 +420,7 @@ export const firestoreModule = {
         inFlight.set(db, [...(inFlight.get(db) ?? []), reject]);
       });
     }
-    if (fake.holdGets === ref.path) await new Promise<void>((resolve) => heldGets.push(resolve));
+    if (fake.holdGets === ref.path) await new Promise<void>((resolve, reject) => heldGets.push((e) => (e ? reject(e) : resolve())));
     const existing = fake.docs.get(ref.path);
     if (!canGet(ref, existing)) throw denied();
     return snap(ref, existing);
@@ -472,19 +490,21 @@ export const firestoreModule = {
     const ops: (() => void)[] = [];
     const tx = {
       get: async (ref: DocRef) => firestoreModule.getDoc(ref),
-      set: (ref: DocRef, data: Data) => ops.push(() => commitWrite(ref, stamp(data))),
+      set: (ref: DocRef, data: Data) => ops.push(() => commitWrite(ref, stamp(data), true)),
       update: (ref: DocRef, patch: Data) =>
-        ops.push(() => commitWrite(ref, applyUpdate(fake.docs.get(ref.path) ?? {}, patch))),
-      delete: (ref: DocRef) => ops.push(() => commitWrite(ref, null)),
+        ops.push(() => commitWrite(ref, applyUpdate(fake.docs.get(ref.path) ?? {}, patch), true)),
+      delete: (ref: DocRef) => ops.push(() => commitWrite(ref, null, true)),
     };
     return fn(tx).then((r) => {
       ops.forEach((o) => o());
       return r;
     });
   },
-  onSnapshot(ref: DocRef, next: Listener['next'], err?: Listener['err']) {
+  onSnapshot(ref: DocRef, ...args: [Listener['next'], Listener['err']?] | [{ includeMetadataChanges?: boolean }, Listener['next'], Listener['err']?]) {
     if (!fake.listen) return () => {};
-    const one: Listener = { next, err };
+    const options = typeof args[0] === 'function' ? {} : args[0];
+    const [next, err] = (typeof args[0] === 'function' ? args : args.slice(1)) as [Listener['next'], Listener['err']?];
+    const one: Listener = { next, err, metadata: options.includeMetadataChanges === true };
     const here = listeners.get(ref.path) ?? new Set<Listener>();
     here.add(one);
     listeners.set(ref.path, here);

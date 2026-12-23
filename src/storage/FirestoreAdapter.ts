@@ -18,6 +18,7 @@ import {
   onSnapshot,
   runTransaction,
   writeBatch,
+  type DocumentSnapshot,
 } from 'firebase/firestore';
 import { getDb } from '../lib/firebase';
 import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/callables';
@@ -25,7 +26,7 @@ import { createResponseDoc } from '../core/models/AHPModel';
 import { orderOf, withAnswers, withOrderBefore } from '../core/answerOrder';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
-import { rememberDecision, trackWrite, type WriteMeta } from '../account/pendingWrites';
+import { hasEditOnItsWay, registerListener, rememberDecision, trackWrite, type WriteMeta } from '../account/pendingWrites';
 import { guardWrite } from '../account/session';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import {
@@ -926,15 +927,27 @@ class FirestoreAdapterCore implements StorageAdapter {
   subscribeModel(modelId: string, callback: (data: unknown) => void): () => void {
     if (!getDb()) return () => {};
     rememberDecision(modelId); // open (again): its edits are kept track of, whatever was forgotten before
-    return onSnapshot(
+    // The newest state this tab was given, taken in or not. While a change made here is unanswered it is not taken in
+    // (v0.23.6): it can have been sent before that change, and the page would go back on it. It is once the last one is
+    // answered, whether or not that write ever reached the SDK's queue, which is the only thing that brings an event.
+    let newest: DocumentSnapshot | null = null;
+    const takeIn = () => {
+      // hasPendingWrites: echo prevention — don't fire on our own unflushed writes (GanttApp lesson 14)
+      if (!newest?.exists() || newest.metadata.hasPendingWrites || hasEditOnItsWay(modelId)) return;
+      callback(guarded(modelId, newest.data(), true));
+    };
+    const unregister = registerListener(modelId, takeIn);
+    const stopListening = onSnapshot(
       docRef(modelId),
+      // Without this, nothing is heard when a write is confirmed and no field changed with it: what was skipped meanwhile
+      // was then never shown.
+      { includeMetadataChanges: true },
       (snap) => {
-        // Echo prevention — don't fire on our own unflushed writes (GanttApp lesson 14)
-        if (snap.metadata.hasPendingWrites) return;
-        if (!snap.exists()) return;
-        callback(guarded(modelId, snap.data(), true));
+        newest = snap;
+        takeIn();
       },
       (err) => {
+        newest = null; // the listener has ended: what it last heard is not news any more
         const code = (err as { code?: string }).code ?? 'unknown';
         console.error(
           `[FirestoreAdapter] subscribeModel error for ${modelId}:`,
@@ -957,6 +970,10 @@ class FirestoreAdapterCore implements StorageAdapter {
         }
       },
     );
+    return () => {
+      unregister();
+      stopListening();
+    };
   }
 
   // ─── Pending invitations (suite-wide) ──────────────────────

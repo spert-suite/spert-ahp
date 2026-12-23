@@ -1,0 +1,354 @@
+// Copyright (C) 2026 William W. Davis, MSPM, PMP. All rights reserved.
+// Licensed under the GNU General Public License v3.0.
+// See LICENSE file in the project root for full license text.
+
+/**
+ * v0.23.6: other people's changes that arrive around one's own save, as the person at the page sees them. Until then an
+ * update sent before a save was answered brought the answer of before back, and the next click stored it (fault a); what
+ * a sign-out would hold could lack a change (b); and an update skipped while a save was on its way was never shown (c).
+ * Ana is at the page. `ben` writes from elsewhere. The fake tells its listeners what the real SDK was seen to tell them.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen } from '@testing-library/react';
+
+vi.mock('firebase/firestore', async () => (await import('../fakes/fakeFirestore')).firestoreModule);
+vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authModule);
+vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
+vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
+
+import { addItem, factorField, fake, go, held, layer, openPlan, pageText, rate, shownByName, storedByName, storedLabels, storedMeta, titleField, typeInto, wait, type Comparable } from './comparable';
+import { flush, freshPage, h1, openTile, signOutViaDialog } from './harness';
+import { answerWrites, readDoc, releaseGets, writeElsewhere } from '../fakes/fakeFirestore';
+import { createResponseDoc } from '../../core/models/AHPModel';
+import type { ComparisonMap } from '../../types/ahp';
+
+const PATH = 'spertahp_projects/m1';
+const refusals: unknown[] = [];
+const onRefusal = (e: unknown) => { refusals.push(e); };
+vi.setConfig({ testTimeout: 30_000 }); // real pauses and sign-out waits, on a busy machine too
+beforeEach(() => { freshPage(); refusals.length = 0; process.on('unhandledRejection', onRefusal); fake.listen = true; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); process.off('unhandledRejection', onRefusal); });
+
+const T: ComparisonMap = { '0,1': 3, '0,2': 3, '1,2': 3 };
+const PLAN: Comparable = { id: 'm1', title: 'Plan', factors: ['Cost', 'Risk'], alternatives: ['A', 'B', 'C'], comparisons: { criteria: { '0,1': 3 }, factors: { Cost: T, Risk: T } } };
+const PAUSE = 1700;
+const goal = () => screen.getByLabelText('Goal') as HTMLTextAreaElement;
+/** Someone else's change arrives. */
+const ben = async (patch: Record<string, unknown>) => { await act(async () => writeElsewhere(PATH, patch)); await flush(); };
+const answer = async (n?: number) => { await act(async () => answerWrites(n)); await flush(); };
+const release = async (failed = false) => { await act(async () => releaseGets(failed)); await flush(); };
+const responses = () => readDoc(PATH)!['responses'] as Record<string, Record<string, unknown>>;
+const collaborators = (...ids: string[]) => ids.map((userId, i) => ({ userId, role: i ? 'editor' : 'owner', isVoting: true }));
+/** Ben is in the decision, votes, and has answered this. */
+const withBen = (criteriaMatrix: ComparisonMap) => ({
+  members: { ana: 'owner', ben: 'editor' }, collaborators: collaborators('ana', 'ben'),
+  responses: { ...responses(), ben: { ...createResponseDoc('ben'), criteriaMatrix, alternativeMatrices: { 'id-Cost': T, 'id-Risk': T, 'id-Speed': T } } },
+});
+
+describe('fault (a), R1: an update sent before one’s own save was answered', () => {
+  it('a comparison: the page keeps it, the next click in that layer is stored with it, and then the update is there', async () => {
+    await openPlan('account', PLAN);
+    await go('Compare');
+    await layer('Cost');
+    fake.holdGets = PATH; // the save reads before it writes: until then the SDK has no change of this tab
+    await rate(0);
+    await wait(PAUSE);
+    await ben({ goal: 'Ben’s' });
+    expect(shownByName()).toEqual({ 'A>B': 5, 'A>C': 3, 'B>C': 3 });
+    await rate(1);
+    await release();
+    await wait(PAUSE);
+    await flush();
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 5, 'Cost: A>C': 5, 'Cost: B>C': 3 });
+    expect(shownByName()).toEqual({ 'A>B': 5, 'A>C': 5, 'B>C': 3 });
+    await go('Decision');
+    expect(goal().value).toBe('Ben’s');
+  });
+
+  it('comparisons in two layers, one save within the other’s round trip: both stay', async () => {
+    await openPlan('account', PLAN);
+    await go('Compare');
+    await layer('Cost');
+    fake.holdGets = PATH;
+    await rate(0);
+    await layer('Risk'); // left early: saved at once
+    await rate(1);
+    await layer('Cost');
+    await ben({ goal: 'Ben’s' });
+    expect(shownByName()).toMatchObject({ 'A>B': 5 });
+    await layer('Risk');
+    expect(shownByName()).toMatchObject({ 'A>C': 5 });
+    await release();
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 5, 'Risk: A>C': 5 });
+  });
+
+  it('the title, a new name, the tier and a list change: the page keeps each, and what ben did follows', async () => {
+    await openPlan('account', { ...PLAN, comparisons: {} });
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    await typeInto(factorField(1), 'Price');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Quick/ })); });
+    await addItem('alternative', 'D');
+    await ben({ goal: 'Ben’s' });
+    const mine = () => {
+      expect(h1()).toBe('Plan 2');
+      expect(factorField(1).value).toBe('Price');
+      expect(screen.getByLabelText('Alternative 4 label')).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Quick/ }).className).toContain('bg-blue-50');
+    };
+    mine();
+    expect(goal().value).toBe('');
+    await answer();
+    mine();
+    expect(goal().value).toBe('Ben’s');
+    expect(storedMeta('account', 'm1')).toMatchObject({ title: 'Plan 2', completionTier: 1 });
+    expect(storedLabels('account', 'm1')).toBe('Price,Risk / A,B,C,D');
+  });
+
+  it('its tile pressed again while a change is on its way: the page keeps the change', async () => {
+    await openPlan('account', PLAN);
+    fake.holdGets = PATH;
+    await go('Compare');
+    await layer('Cost');
+    await rate(0);
+    await layer('Risk');
+    await go('Decisions');
+    const own = fake.holdGets;
+    fake.holdGets = null; // the opening's reads are answered first
+    await openTile('Plan');
+    await go('Compare');
+    await layer('Cost');
+    expect(own).toBe(PATH);
+    expect(shownByName()).toMatchObject({ 'A>B': 5 });
+    await release();
+    expect(shownByName()).toMatchObject({ 'A>B': 5 });
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 5 });
+  });
+});
+
+describe('fault (c), R2: an update that came while a save was unanswered', () => {
+  it('is on the page once that save is answered, the connection having been away or not', async () => {
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    await ben({ goal: 'Ben’s' });
+    expect(goal().value).toBe('');
+    await answer();
+    expect([h1(), goal().value]).toEqual(['Plan 2', 'Ben’s']);
+  });
+
+  it('two saves: only once the second is answered', async () => {
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    await typeInto(titleField(), 'Plan 3');
+    await ben({ goal: 'Ben’s' });
+    await answer(1);
+    expect([h1(), goal().value]).toEqual(['Plan 3', '']);
+    await answer(1);
+    expect([h1(), goal().value]).toEqual(['Plan 3', 'Ben’s']);
+  });
+
+  it('three people: the last state counts, not the first that was skipped', async () => {
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    await ben({ goal: 'Ben’s' });
+    await ben({ goal: 'Cal’s', criteria: [{ id: 'id-Cost', label: 'Price', description: '' }, { id: 'id-Risk', label: 'Risk', description: '' }] });
+    await answer();
+    expect([h1(), goal().value, factorField(1).value]).toEqual(['Plan 2', 'Cal’s', 'Price']);
+  });
+
+  it('that save failed before it was sent: the page shows what is stored, with the update in it, and Results says so', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openPlan('account', PLAN);
+    await go('Compare');
+    await layer('Cost');
+    fake.holdGets = PATH;
+    await rate(0);
+    await wait(PAUSE);
+    await ben({ goal: 'Ben’s' });
+    await release(true);
+    expect(shownByName()).toMatchObject({ 'A>B': 3 });
+    await go('Results');
+    expect(pageText()).toContain('Save failed.');
+    await go('Decision');
+    expect(goal().value).toBe('Ben’s');
+  });
+
+  it('the decision was closed, and another opened: what comes is not shown in the other, and is there when it is opened again', async () => {
+    await openPlan('account', PLAN, { ...PLAN, id: 'm2', title: 'Other' });
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    await go('Decisions');
+    await openTile('Other');
+    await ben({ goal: 'Ben’s' });
+    await answer();
+    expect([h1(), goal().value]).toEqual(['Other', '']);
+    await go('Decisions');
+    await openTile('Plan 2');
+    expect([h1(), goal().value]).toEqual(['Plan 2', 'Ben’s']);
+  });
+});
+
+describe('fault (b), R3: a sign-out in the middle holds what the person said', () => {
+  it('two changes in one step, the first of them answered: both are held', async () => {
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    for (const [field, value] of [[titleField(), 'Plan 2'], [goal(), 'Why']] as const) await typeInto(field, value, false);
+    await act(async () => { fireEvent.blur(titleField()); fireEvent.blur(goal()); }); // not drawn in between
+    await answer(1);
+    await signOutViaDialog('Keep them in this browser and sign out');
+    expect(held()['m1']!.meta).toMatchObject({ title: 'Plan 2', goal: 'Why' });
+  });
+
+  it('a comparison saved because its decision was closed: it is held with everything else in the decision', async () => {
+    await openPlan('account', PLAN);
+    await go('Compare');
+    await layer('Cost');
+    fake.writes = 'late';
+    await rate(0);
+    await act(async () => { fireEvent.click(document.querySelector('.sf-brand')!); });
+    await signOutViaDialog('Keep them in this browser and sign out');
+    expect(held()['m1']!.responses['ana']!.alternativeMatrices['id-Cost']).toEqual({ ...T, '0,1': 5 });
+    expect(held()['m1']!.responses['ana']!.criteriaMatrix).toEqual({ '0,1': 3 });
+  });
+});
+
+describe('R4: what an update does to an error', () => {
+  const run = async () => { await go('Results'); await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Run Synthesis$|^Re-run/ })); }); await flush(); };
+  const REFUSED = "Synthesis can't run yet";
+  /** "Risk" and "Speed" are compared by no one. */
+  const UNFINISHED: Comparable = { ...PLAN, factors: ['Cost', 'Risk', 'Speed'], comparisons: { criteria: { '0,1': 3, '0,2': 3 }, factors: { Cost: T, Risk: T, Speed: T } } };
+
+  it('a refused run: it stays through an update that has nothing to do with it, and a title; ben’s last answer ends it', async () => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,1': 3 }));
+    await run();
+    expect(pageText()).toContain(REFUSED);
+    await ben({ goal: 'Ben’s' });
+    expect(pageText()).toContain(REFUSED);
+    await go('Decision');
+    await typeInto(titleField(), 'Plan 2');
+    await flush();
+    await go('Results');
+    expect(pageText()).toContain(REFUSED);
+    await ben(withBen(T));
+    expect(pageText()).not.toContain(REFUSED);
+    await run();
+    expect(pageText()).toContain('Global Priority Scores');
+  });
+
+  it.each<[string, () => Record<string, unknown>]>([
+    ['his Voting is turned off', () => ({ collaborators: [collaborators('ana')[0], { ...collaborators('ana', 'ben')[1], isVoting: false }] })],
+    ['the tier', () => ({ completionTier: 1 })],
+    ['a new name', () => ({ criteria: ['Price', 'Risk', 'Speed'].map((label, i) => ({ id: `id-${['Cost', 'Risk', 'Speed'][i]}`, label, description: '' })) })],
+    ['another alternative', () => ({ alternatives: ['A', 'B', 'C', 'D'].map((x) => ({ id: `id-${x}`, label: x, description: '' })) })],
+  ])('a refused run: gone when something it depended on changes elsewhere: %s', async (_name, patch) => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,1': 3 }));
+    await run();
+    expect(pageText()).toContain(REFUSED);
+    await ben(patch());
+    expect(pageText()).not.toContain(REFUSED);
+  });
+
+  it('“Save failed”: it stays through an update, and ends with a later save, a title’s too', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openPlan('account', PLAN);
+    await go('Compare');
+    await layer('Cost');
+    fake.writes = 'fail';
+    await rate(0);
+    await layer('Risk');
+    await flush();
+    fake.writes = 'ok';
+    await go('Results');
+    expect(pageText()).toContain('Save failed.');
+    await ben({ goal: 'Ben’s' });
+    expect(pageText()).toContain('Save failed.');
+    await go('Decision');
+    await typeInto(titleField(), 'Plan 2');
+    await flush();
+    await go('Results');
+    expect(pageText()).not.toContain('Save failed.');
+  });
+
+  it('either is gone when the decision is opened again', async () => {
+    await openPlan('account', UNFINISHED, { ...PLAN, id: 'm2', title: 'Other' });
+    await ben(withBen({ '0,1': 3 }));
+    await run();
+    expect(pageText()).toContain(REFUSED);
+    await go('Decisions');
+    await openTile('Other');
+    await go('Results');
+    expect(pageText()).not.toContain(REFUSED);
+  });
+
+  it('the notice of what could not be read: dismissed, it stays so through updates, until the decision is opened again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const NOTICE = 'could not be read and was left out';
+    await openPlan('account', PLAN);
+    const shown = () => document.body.textContent!.includes(NOTICE);
+    await ben({ completionTier: 9 });
+    expect(shown()).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Dismiss' })); });
+    await ben({ goal: 'Ben’s' });
+    await typeInto(titleField(), 'Plan 2');
+    await flush();
+    expect(shown()).toBe(false);
+    await go('Decisions');
+    await openTile('Plan 2');
+    expect(shown()).toBe(true);
+  });
+});
+
+/** The guide: "Comparisons from other collaborators appear as they are saved, and text you are typing is never overwritten." */
+describe('the guide’s sentence, around one’s own save', () => {
+  it('ben’s comparison is on the page once one’s own save is answered: the tier is locked, and a refused run’s words go', async () => {
+    await openPlan('account', { ...PLAN, comparisons: { factors: { Cost: T, Risk: T } } });
+    const quick = () => screen.getByRole('button', { name: /Quick/ }) as HTMLButtonElement;
+    expect(quick().disabled).toBe(false);
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    await ben(withBen({ '0,1': 3 }));
+    expect(quick().disabled).toBe(false);
+    await answer();
+    expect(quick().disabled).toBe(true);
+  });
+
+  it.each<[string, () => HTMLInputElement | HTMLTextAreaElement, () => string]>([
+    ['the title', titleField, () => storedMeta('account', 'm1').title],
+    ['the goal', goal, () => storedMeta('account', 'm1').goal],
+    ['a factor’s name', () => factorField(1), () => storedLabels('account', 'm1').split(',')[0]!],
+    ['an alternative’s name', () => screen.getByLabelText('Alternative 1 label') as HTMLInputElement, () => storedLabels('account', 'm1').split(' / ')[1]!.split(',')[0]!],
+  ])('%s being typed when one’s own save is answered, and ben changed that very text: it stays as typed, and is stored', async (_name, field, stored) => {
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    await addItem('decision factor', 'Speed');
+    await typeInto(field(), 'What I am ty', false);
+    const named = (x: string[], first: string) => x.map((l, i) => ({ id: `id-${l}`, label: i ? l : first, description: '' }));
+    await ben({ title: 'Ben’s', goal: 'Ben’s', criteria: [...named(['Cost', 'Risk'], 'Ben’s'), { id: 'id-Speed', label: 'Speed', description: '' }], alternatives: named(['A', 'B', 'C'], 'Ben’s') });
+    await answer();
+    expect(field().value).toBe('What I am ty');
+    await act(async () => { fireEvent.change(field(), { target: { value: 'What I am typing' } }); });
+    await ben({ _changeLog: [] });
+    expect(field().value).toBe('What I am typing');
+    await act(async () => { fireEvent.blur(field()); });
+    await flush();
+    expect(field().value).toBe('What I am typing');
+    expect(stored()).toBe('What I am typing');
+  });
+
+  it('the name of a new item, not added yet: it stays', async () => {
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    const field = screen.getByLabelText('Add alternative') as HTMLInputElement;
+    await act(async () => { fireEvent.change(field, { target: { value: 'Not ad' } }); });
+    await ben({ goal: 'Ben’s' });
+    await answer();
+    expect(field.value).toBe('Not ad');
+    expect(goal().value).toBe('Ben’s');
+  });
+});

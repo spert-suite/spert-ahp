@@ -29,7 +29,7 @@ vi.mock('firebase/firestore', () => ({
   getDocs: (...a: unknown[]) => getDocsMock(...a),
   // v0.23.2 (K7): the app's listModels reads from the server.
   getDocsFromServer: (...a: unknown[]) => getDocsMock(...a),
-  onSnapshot: (_ref: unknown, next: (snap: unknown) => void) => { snapshotNext = next; return () => {}; },
+  onSnapshot: (_ref: unknown, _options: unknown, next: (snap: unknown) => void) => { snapshotNext = next; return () => {}; },
   writeBatch: vi.fn(() => ({ update: vi.fn(), commit: vi.fn() })),
   runTransaction: vi.fn(),
 }));
@@ -38,7 +38,7 @@ vi.mock('../../lib/callables', () => ({ callRevokeInvite: vi.fn(), callResendInv
 
 import { FirestoreAdapter } from '../FirestoreAdapter';
 import { inListOrder } from '../../core/answerOrder';
-import { isGuardedLoad, dismissGuardedLoad } from '../../lib/cloudLoadNotices';
+import { isGuardedLoad, dismissGuardedLoad, openedGuardedLoad } from '../../lib/cloudLoadNotices';
 
 const UID = 'victim-uid';
 const HOSTILE = 'HOSTILE-VALUE';
@@ -58,7 +58,7 @@ beforeEach(() => {
   snapshotNext = null;
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
-afterEach(() => { warn.mockRestore(); dismissGuardedLoad('h'); dismissGuardedLoad('a'); });
+afterEach(() => { warn.mockRestore(); dismissGuardedLoad('h'); dismissGuardedLoad('a'); openedGuardedLoad('h'); openedGuardedLoad('a'); });
 
 describe('dashboard list (listModels)', () => {
   it('lists a hostile model with a usable title, status and role, beside a good one', async () => {

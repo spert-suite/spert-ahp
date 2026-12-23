@@ -462,6 +462,8 @@ export interface AHPState {
   synthesis: SynthesisBundle | null;
   loading: boolean;
   error: string | null;
+  /** v0.23.6: set while `error` is a refused run's: what that run depended on (`runInputs`). */
+  refusedOn?: string;
   /**
    * The open decision's `owner` and `members`, from the cloud subscription (v0.21.7). Null in local mode and until
    * the first snapshot. The Leave button is gated on it: it is the `owner` FIELD, not anyone's role, that decides.
@@ -515,6 +517,8 @@ export interface UseAHPReturn extends AHPState, AHPActions {
 
 export type AHPAction =
   | { type: 'SET_MODEL'; payload: { modelId: string; meta: ModelDoc; structure: StructureDoc } }
+  /** v0.23.6: the open decision as the account now has it, taken in in one step. */
+  | { type: 'TAKE_IN'; payload: Pick<AHPState, 'membership' | 'collaborators' | 'responses' | 'synthesis'> & { model: ModelDoc; structure: StructureDoc } }
   /** v0.23.3 (R2): SET_MODEL for the open decision read again: what the page says about an earlier save stays. */
   | { type: 'REREAD_MODEL'; payload: { modelId: string; meta: ModelDoc; structure: StructureDoc } }
   | { type: 'SET_STRUCTURE'; payload: StructureDoc }
@@ -523,10 +527,10 @@ export type AHPAction =
   | { type: 'SET_RESPONSES'; payload: Record<string, ResponseDoc> }
   | { type: 'SET_SYNTHESIS'; payload: SynthesisBundle }
   | { type: 'SET_LOADING'; payload: boolean }
-  | { type: 'SET_ERROR'; payload: string }
-  | { type: 'CLEAR_ERROR' }
+  | { type: 'SET_ERROR'; payload: string; refusedOn?: string }
+  /** A later save succeeded: an earlier one's failure is over. A refused run's error stays (v0.23.6). */
+  | { type: 'CLEAR_SAVE_ERROR' }
   | { type: 'UPDATE_MODEL'; payload: Partial<ModelDoc> }
-  | { type: 'SET_MEMBERSHIP'; payload: DecisionMembership | null }
   /** v0.23.3 (R1): merged into the page's copy as it is when this is reduced, not as it was when the save began. */
   | { type: 'MERGE_COMPARISONS'; payload: { userId: string; layer: string; comparisons: ComparisonMap; seen?: ItemOrder } }
   /** v0.23.3 (R3): a decision is being opened: any OTHER open decision closes first; the same one stays. */

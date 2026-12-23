@@ -12,6 +12,8 @@
  */
 
 const flagged = new Set<string>();
+/** Dismissed since they were opened: the same document read again raises nothing (v0.23.6). */
+const dismissed = new Set<string>();
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -26,7 +28,7 @@ function emit(): void {
 export function reportGuardedLoad(modelId: string, rules: string[], notify: boolean): void {
   if (rules.length === 0) return;
   console.warn(`[cloud-load-guard] model ${modelId}: ${rules.join(', ')}`);
-  if (!notify || flagged.has(modelId)) return;
+  if (!notify || flagged.has(modelId) || dismissed.has(modelId)) return;
   flagged.add(modelId);
   emit();
 }
@@ -36,7 +38,14 @@ export function isGuardedLoad(modelId: string): boolean {
 }
 
 export function dismissGuardedLoad(modelId: string): void {
-  if (flagged.delete(modelId)) emit();
+  if (!flagged.delete(modelId)) return;
+  dismissed.add(modelId);
+  emit();
+}
+
+/** The decision is being opened (again): what its guard finds is said, dismissed before or not. */
+export function openedGuardedLoad(modelId: string): void {
+  dismissed.delete(modelId);
 }
 
 export function subscribeGuardedLoads(listener: () => void): () => void {
