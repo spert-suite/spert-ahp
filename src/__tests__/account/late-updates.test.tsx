@@ -278,18 +278,35 @@ describe('R4: what an update does to an error', () => {
     expect(pageText()).toContain(REFUSED);
   });
 
-  it('a refused run: ben’s last answer comes while its status is being saved: nothing is said that is no longer so', async () => {
-    await openPlan('account', UNFINISHED);
-    await ben(withBen({ '0,1': 3 }));
+  /** The status a refused run saves is not answered until told. */
+  const refusalUnanswered = () => {
     const update = FirestoreAdapter.prototype.updateModel;
     vi.spyOn(FirestoreAdapter.prototype, 'updateModel').mockImplementation(function (this: FirestoreAdapter, id, meta) {
       if (meta.synthesisStatus === 'out_of_date') fake.writes = 'late';
       return update.call(this, id, meta);
     });
+  };
+
+  it('a refused run: ben’s last answer comes while its status is being saved: nothing is said that is no longer so', async () => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,1': 3 }));
+    refusalUnanswered();
     await run();
     expect(pageText()).not.toContain(REFUSED); // its status is not saved yet
     await ben(withBen(T));
     await answer();
+    expect(pageText()).not.toContain(REFUSED);
+  });
+
+  it('a refused run: one’s own change while its status is being saved ends it too', async () => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,1': 3 }));
+    refusalUnanswered();
+    await run();
+    await go('Decision');
+    await typeInto(factorField(1), 'Price');
+    await answer();
+    await go('Results');
     expect(pageText()).not.toContain(REFUSED);
   });
 
@@ -326,6 +343,22 @@ describe('R4: what an update does to an error', () => {
     expect(pageText()).not.toContain('Save failed.');
   });
 
+  it('“Save failed”: an earlier save that is answered after it does not end it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    await typeInto(titleField(), 'Plan 2');
+    fake.writes = 'fail';
+    await go('Compare');
+    await layer('Cost');
+    await rate(0);
+    await layer('Risk');
+    await flush();
+    await answer();
+    await go('Results');
+    expect(pageText()).toContain('Save failed.');
+  });
+
   it('either is gone when the decision is opened again', async () => {
     await openPlan('account', UNFINISHED, { ...PLAN, id: 'm2', title: 'Other' });
     await ben(withBen({ '0,1': 3 }));
@@ -342,12 +375,18 @@ describe('R4: what an update does to an error', () => {
     const NOTICE = 'could not be read and was left out';
     await openPlan('account', PLAN);
     const shown = () => document.body.textContent!.includes(NOTICE);
-    await ben({ completionTier: 9 });
+    await ben({ ...withBen({ '0,1': 3 }), completionTier: 9 });
     expect(shown()).toBe(true);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Dismiss' })); });
     await ben({ goal: 'Ben’s' });
     await typeInto(titleField(), 'Plan 2');
     await flush();
+    expect(shown()).toBe(false);
+    await go('Manage'); // a change in Sharing reads the decision again, and is not an opening
+    const gets = fake.events.length;
+    await act(async () => { fireEvent.click(screen.getByLabelText('Voting rights for ben')); });
+    await flush();
+    expect(fake.events.length).toBeGreaterThan(gets);
     expect(shown()).toBe(false);
     await go('Decisions');
     await openTile('Plan 2');

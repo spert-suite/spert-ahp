@@ -64,10 +64,9 @@ const inDecision = (modelId: string, action: AHPAction): AHPAction => ({ type: '
 function runInputs({ structure, model, collaborators, responses }: AHPState): string {
   if (!structure) return '';
   const named = (items: StructureDoc['criteria']) => items.map(({ id, label }) => [id, label]);
-  const sorted = (m: ComparisonMap | undefined) => Object.entries(m ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
   const answers = collaborators.map(({ userId, isVoting }) => {
     const r = responses[userId] && inListOrder(responses[userId], structure);
-    return [userId, isVoting, r && [sorted(r.criteriaMatrix), structure.criteria.map((c) => sorted(r.alternativeMatrices[c.id]))]];
+    return [userId, isVoting, r && [r.criteriaMatrix, structure.criteria.map((c) => r.alternativeMatrices[c.id])]];
   });
   return JSON.stringify([named(structure.criteria), named(structure.alternatives), model?.completionTier, answers]);
 }

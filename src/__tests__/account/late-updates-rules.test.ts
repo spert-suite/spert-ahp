@@ -18,6 +18,7 @@ import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
 import { hasEditOnItsWay, holdPlan, registerOpenDecision, resetPendingWrites, settlePendingWrites, trackWrite, type WriteKind } from '../../account/pendingWrites';
 import { createModelDoc, createResponseDoc, createStructureDoc } from '../../core/models/AHPModel';
 import { keepSame } from '../../lib/keepSame';
+import { dismissGuardedLoad, isGuardedLoad, reportGuardedLoad } from '../../lib/cloudLoadNotices';
 import type { AHPExportBundle } from '../../types/ahp';
 import { seedAccountDecision } from './harness';
 import '../../contexts/AuthContext'; // installs the write guard's uid source
@@ -196,11 +197,28 @@ describe('R3: a later edit that was answered, behind an earlier one that was not
     expect(await settlePendingWrites(50)).toBe('ok');
   });
 
+  it.each<[WriteKind, string]>([['edit', 'm2'], ['member', 'm1'], ['reorder', 'm1']])('an earlier %s of %s that is not answered is no reason to hold an answered edit', async (kind, modelId) => {
+    onItsWay(kind, modelId);
+    await set('First', () => Promise.resolve());
+    expect(title()).toEqual([]);
+    expect(holdPlan().holds).toEqual([]);
+  });
+
   it('an answered edit that changes nothing any more is not a lost one', async () => {
     void set('First', () => new Promise(() => {}));
     await trackWrite({ kind: 'edit', modelId: 'm1', apply: (b) => b }, () => Promise.resolve());
     expect(holdPlan().lost).toBe(false);
   });
+});
+
+it('R4: only a notice that was shown is dismissed: one found later is said', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  dismissGuardedLoad('m9'); // a Leave does this, notice or none
+  reportGuardedLoad('m9', ['a rule'], true);
+  expect(isGuardedLoad('m9')).toBe(true);
+  dismissGuardedLoad('m9');
+  reportGuardedLoad('m9', ['a rule'], true);
+  expect(isGuardedLoad('m9')).toBe(false);
 });
 
 describe('an update that says what the page has already', () => {
