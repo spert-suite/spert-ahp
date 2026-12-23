@@ -259,6 +259,16 @@ describe('the account: who is told', () => {
     expect(await opened(whose, me, present)).toBe(said);
   });
 
+  it('it goes when that member leaves while the decision is open, though the page still has their answers', async () => {
+    fake.listen = true;
+    expect(await opened('cal', 'owner')).toBe(1);
+    const collaborators = (readDoc(PATH)!['collaborators'] as { userId: string }[]).filter((c) => c.userId !== 'cal');
+    await act(async () => writeElsewhere(PATH, { collaborators }));
+    await flush();
+    expect(responses()['cal']!.alternativeMatrices).toEqual(NAMELESS.alternativeMatrices);
+    expect(notice()).toBe(0);
+  });
+
   it('it goes when that member saves', async () => {
     fake.listen = true;
     expect(await opened('cal', 'owner')).toBe(1);
