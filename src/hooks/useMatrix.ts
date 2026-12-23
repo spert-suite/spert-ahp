@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
 import { registerSignOutCleanup } from '../lib/signOutCleanupRegistry'; // Pass 4
 import { registerFlushParticipant } from '../account/pendingWrites';
 import { sessionGeneration } from '../account/sessionEnd';
@@ -55,13 +55,19 @@ export function useMatrix({
   // mutable container" use cases. Using useEffect instead would make these refs
   // stale in synchronous cleanup functions (unmount-commit, sign-out cancel).
   /* eslint-disable react-hooks/refs -- intentional stable-mutable-ref sync; see rationale above */
-  const comparisonsRef = useRef<ComparisonMap>(comparisons);
-  comparisonsRef.current = comparisons;
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
   const layerRef = useRef(layer);
   layerRef.current = layer;
   /* eslint-enable react-hooks/refs */
+
+  /**
+   * The answers as they are now, a click not yet drawn included: the state is only what is drawn of them (v0.23.4).
+   * A click works from these and leaves its own here at once. Worked out inside the state's updater, it was lost when
+   * another person's list change was drawn in the same render: the matrix goes then, and its updaters never run.
+   * So `show` is the only way to change the answers, and it always changes both.
+   */
+  const comparisonsRef = useRef<ComparisonMap>(comparisons);
 
   /**
    * Sends the matrix to be saved. What is sent becomes the content last seen from the prop (v0.23.3, R2): the page's
@@ -131,32 +137,29 @@ export function useMatrix({
     }
   }, [n, tier]);
 
+  const show = useCallback((next: ComparisonMap) => {
+    comparisonsRef.current = next;
+    setComparisonsState(next);
+    recompute(next);
+  }, [recompute]);
+
+  /** The person's own change: shown, and saved after its pause. */
+  const change = useCallback((next: ComparisonMap) => {
+    show(next);
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(() => send(next), DEBOUNCE_MS);
+  }, [show, send]);
+
   const setComparison = useCallback((i: number, j: number, value: number) => {
     if (j <= i) throw new Error(`setComparison: j (${j}) must be > i (${i})`);
-
-    setComparisonsState((prev) => {
-      const next = { ...prev, [`${i},${j}`]: value };
-      recompute(next);
-
-      if (debounceTimer.current) clearTimeout(debounceTimer.current);
-      debounceTimer.current = setTimeout(() => send(next), DEBOUNCE_MS);
-
-      return next;
-    });
-  }, [recompute, send]);
+    change({ ...comparisonsRef.current, [`${i},${j}`]: value });
+  }, [change]);
 
   const removeComparison = useCallback((i: number, j: number) => {
-    setComparisonsState((prev) => {
-      const next = { ...prev };
-      delete next[`${i},${j}`];
-      recompute(next);
-
-      if (debounceTimer.current) clearTimeout(debounceTimer.current);
-      debounceTimer.current = setTimeout(() => send(next), DEBOUNCE_MS);
-
-      return next;
-    });
-  }, [recompute, send]);
+    const next = { ...comparisonsRef.current };
+    delete next[`${i},${j}`];
+    change(next);
+  }, [change]);
 
   // D2 (Pass 3): Idempotent flush — fires onSave with current state if a timer
   // is pending, then clears the timer. No-op when nothing is pending.
@@ -235,16 +238,27 @@ export function useMatrix({
   //     IMPORTANT: prevInitialRef is NOT updated in this case, so the NEXT render
   //     (after debounce fires and timer clears) will retry the sync. This prevents
   //     permanent loss of a peer's snapshot value when the user is mid-input.
-  useEffect(() => {
+  //
+  // As the page is drawn, not after it (v0.23.4): a click in between would work from the answers before, and its save
+  // would undo what had just arrived.
+  //
+  // An item added at the end leaves the matrix in place (v0.23.4): the same answers, for more items.
+  const sizeRef = useRef(n);
+  useLayoutEffect(() => {
     const sig = JSON.stringify(initialComparisons);
-    if (sig === prevInitialRef.current) return;
+    const grown = sizeRef.current !== n;
+    sizeRef.current = n;
+    if (sig === prevInitialRef.current && !grown) return;
     const isFirstRun = prevInitialRef.current === undefined;
-    if (!isFirstRun && debounceTimer.current !== null) return; // defer — don't update ref
+    if (!isFirstRun && debounceTimer.current !== null) {
+      if (grown) recompute(comparisonsRef.current);
+      return; // defer — don't update ref
+    }
     prevInitialRef.current = sig;
-    if (!isFirstRun) setComparisonsState(initialComparisons);
     // An empty map too, once mounted (v0.23.3): a first pair whose save was refused takes its weights with it.
-    if (!isFirstRun || Object.keys(initialComparisons).length > 0) recompute(initialComparisons);
-  }, [initialComparisons, recompute]);
+    if (!isFirstRun) show(initialComparisons);
+    else if (Object.keys(initialComparisons).length > 0) recompute(initialComparisons);
+  }, [n, initialComparisons, recompute, show]);
 
   return { comparisons, weights, cr, connectivity, converged, setComparison, removeComparison };
 }

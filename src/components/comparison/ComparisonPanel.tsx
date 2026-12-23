@@ -21,12 +21,23 @@ interface LayerProps {
   isOwner: boolean;
 }
 
-/** The ids of a list, in order. A matrix is keyed by it: another list, or another order of it, gets a new matrix. */
-const listKey = (items: StructuredItem[]) => JSON.stringify(items.map((x) => x.id));
+/**
+ * The key of a list's matrices. While the list only gets new items at its end, every position means what it meant, so the
+ * matrix stays, with what waits in it, its rows and the focus. Any other change of the list is a new key: a new matrix.
+ */
+function useListKey(items: StructuredItem[]): number {
+  const ids = items.map((x) => x.id);
+  const [shown, setShown] = useState({ ids, key: 0 });
+  const stays = shown.ids.every((id, i) => id === ids[i]);
+  if (stays && shown.ids.length === ids.length) return shown.key;
+  const next = { ids, key: stays ? shown.key : shown.key + 1 };
+  setShown(next); // while rendering, as React has it: this render starts again, and nothing of it is drawn
+  return next.key;
+}
 
 /**
- * One layer's matrix. What waits in it is saved in the order it was showing (v0.23.4): when its own list changes, its
- * key changes, and the matrix that goes away saves with the `onSave` of its own last render.
+ * One layer's matrix. What waits in it is saved in the order it was showing (v0.23.4): when its key changes, the matrix
+ * that goes away saves with the `onSave` of its own last render.
  */
 function useLayerMatrix(layer: string, items: StructuredItem[], stored: ComparisonMap | undefined, tier: CompletionTier, ahpState: UseAHPReturn) {
   const onSave = useCallback(
@@ -117,6 +128,8 @@ function DecisionComparisons({ ahpState, userId }: ComparisonPanelProps) {
 
   const criteriaItems = structure?.criteria ?? [];
   const alternativeItems = structure?.alternatives ?? [];
+  const factorsKey = useListKey(criteriaItems);
+  const alternativesKey = useListKey(alternativeItems);
 
   const hasSufficientStructure = criteriaItems.length >= 2 && alternativeItems.length >= 2;
 
@@ -188,7 +201,7 @@ function DecisionComparisons({ ahpState, userId }: ComparisonPanelProps) {
       )}
 
       <FactorLayer
-        key={listKey(criteriaItems)}
+        key={factorsKey}
         shown={isCriteriaLayer}
         criteriaItems={criteriaItems}
         tier={tier}
@@ -199,7 +212,7 @@ function DecisionComparisons({ ahpState, userId }: ComparisonPanelProps) {
 
       {activeCriterion && (
         <AlternativeLayer
-          key={`${activeCriterion.id} ${listKey(alternativeItems)}`}
+          key={`${activeCriterion.id} ${alternativesKey}`}
           criterionId={activeCriterion.id}
           criterionLabel={activeCriterion.label}
           alternativeItems={alternativeItems}
