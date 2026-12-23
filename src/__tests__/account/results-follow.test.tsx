@@ -151,6 +151,82 @@ describe.each(STORES)('results of a run in this version (%s)', (store) => {
   });
 });
 
+describe.each(STORES)('what is said beside the scores goes when it need not be true any more (%s)', (store) => {
+  const CANT = "Synthesis can't run yet";
+  const SAVE_FAILED = 'Save failed. Your last change may not have been saved.';
+  const adapter = () => (store === 'browser' ? LocalStorageAdapter.prototype : FirestoreAdapter.prototype);
+  const setNow = async (nth: number) => { await rate(nth); await wait(1700); await flush(); };
+
+  it('a refused run, when the list changes', async () => {
+    await openWithResults(store, true);
+    await go('Decision');
+    await addItem('alternative', 'Grey');
+    await flush();
+    await go('Results');
+    await click('Run Synthesis');
+    expect(body()).toContain(`${CANT}: no one has compared "Red" with "Grey" for "Cost".`);
+    await go('Decision');
+    await removeNamed('Grey');
+    await flush();
+    await go('Results');
+    expect(shown()).toEqual(RESULTS);
+    expect(body()).not.toContain(CANT);
+  });
+
+  it('a refused run, when a comparison has been saved', async () => {
+    await openWithResults(store, true);
+    const answers = vi.spyOn(adapter(), 'getResponse').mockImplementation(async (_id: string, uid: string) => createResponseDoc(uid));
+    await go('Results');
+    await click('Re-run Synthesis');
+    answers.mockRestore();
+    expect(body()).toContain(CANT);
+    await go('Compare');
+    await setNow(0);
+    await go('Results');
+    expect(shown()).toEqual(RESULTS);
+    expect(body()).not.toContain(CANT);
+  });
+
+  it('“Save failed.”, when the next comparison has been saved, and not before', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openWithResults(store, true);
+    await go('Compare');
+    vi.spyOn(adapter(), 'saveComparisons').mockRejectedValueOnce(new Error('full'));
+    await setNow(0);
+    await go('Results');
+    expect(body()).toContain(SAVE_FAILED);
+    await go('Compare');
+    await setNow(0);
+    await go('Results');
+    expect(shown()).toEqual(RESULTS);
+    expect(body()).not.toContain(SAVE_FAILED);
+  });
+
+  it.each(['a save that fails', 'a run that is refused'])('%s while an earlier save is on its way: that save does not take it back', async (what) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openWithResults(store, true);
+    let stored = () => {};
+    const saves = vi.spyOn(adapter(), 'saveComparisons').mockImplementationOnce(() => new Promise<void>((r) => { stored = r; }));
+    await go('Compare');
+    await setNow(0);
+    if (what === 'a save that fails') {
+      saves.mockRejectedValueOnce(new Error('full'));
+      await layer('Cost');
+      await setNow(0);
+      await go('Results');
+    } else {
+      vi.spyOn(adapter(), 'getResponse').mockImplementation(async (_id: string, uid: string) => createResponseDoc(uid));
+      await go('Results');
+      await click('Re-run Synthesis');
+    }
+    const said = what === 'a save that fails' ? SAVE_FAILED : CANT;
+    expect(body()).toContain(said);
+    await act(async () => stored());
+    await flush();
+    expect(body()).toContain(said);
+  });
+});
+
 describe.each(STORES)('results from an earlier version, which name no items (%s)', (store) => {
   it('nothing has changed since: shown, and nothing else was said while that was found out', async () => {
     await seedComparable(store, PLAN);
@@ -165,6 +241,13 @@ describe.each(STORES)('results from an earlier version, which name no items (%s)
     watch.disconnect();
     expect(shown()).toEqual(RESULTS);
     expect(said.filter((t) => t.includes(MAY_NOT) || t.includes(NONE))).toEqual([]);
+  });
+
+  it.each([1, 2, 3] as const)('nothing has changed since, at completion tier %i: shown', async (completionTier) => {
+    await openWithResults(store, false, { ...PLAN, meta: { completionTier } });
+    await go('Results');
+    await flush();
+    expect(shown()).toEqual(RESULTS);
   });
 
   it('the id is still being made: neither the scores nor the sentence', async () => {

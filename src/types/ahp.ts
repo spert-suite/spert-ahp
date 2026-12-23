@@ -524,6 +524,7 @@ export type AHPAction =
   | { type: 'SET_SYNTHESIS'; payload: SynthesisBundle }
   | { type: 'SET_LOADING'; payload: boolean }
   | { type: 'SET_ERROR'; payload: string }
+  | { type: 'CLEAR_ERROR' }
   | { type: 'UPDATE_MODEL'; payload: Partial<ModelDoc> }
   | { type: 'SET_MEMBERSHIP'; payload: DecisionMembership | null }
   /** v0.23.3 (R1): merged into the page's copy as it is when this is reduced, not as it was when the save began. */

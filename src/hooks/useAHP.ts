@@ -107,6 +107,8 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
       return { ...state, loading: action.payload, error: null };
     case 'SET_ERROR':
       return { ...state, error: action.payload, loading: false };
+    case 'CLEAR_ERROR':
+      return { ...state, error: null };
     case 'SET_MEMBERSHIP':
       return { ...state, membership: action.payload };
     case 'UPDATE_MODEL':
@@ -199,6 +201,15 @@ export function useAHP(userId: string): UseAHPReturn {
   // v0.23.3 (R3): rises whenever a decision is opened, created or closed, so an opening that was overtaken while it
   // waited for its answer (another tile, the SPERT AHP title, a sign-out) shows nothing when the answer comes.
   const openingRef = useRef(0);
+  // v0.23.4: rises with every failed save and every refused run.
+  const errorsRef = useRef(0);
+  /**
+   * After a list change or a comparison is saved: what a refused run, or an earlier save that failed, said need not be
+   * true any more (v0.23.4). What was said since that save started (`before`) stays.
+   */
+  const takeBackError = useCallback((modelId: string, before: number) => {
+    if (errorsRef.current === before) dispatch(inDecision(modelId, { type: 'CLEAR_ERROR' }));
+  }, []);
 
   const createModel = useCallback(async (title: string, goal: string): Promise<string> => {
     // v0.23.3 (R3): the open decision closes first, so nothing typed meanwhile goes to it.
@@ -327,6 +338,7 @@ export function useAHP(userId: string): UseAHPReturn {
   const updateStructure = useCallback(async (newStructure: StructureDoc): Promise<void> => {
     const { modelId, model, structure, responses, synthesis } = state;
     if (!modelId || !model || !structure) return;
+    const errorsBefore = errorsRef.current;
     dispatch(inDecision(modelId, { type: 'SET_STRUCTURE', payload: newStructure }));
     try {
       if (await refusedAsHeld(storage.updateStructure(modelId, newStructure))) return;
@@ -334,18 +346,20 @@ export function useAHP(userId: string): UseAHPReturn {
       await putBackDecision(modelId, { meta: model, structure }, Object.keys(responses));
       throw err;
     }
+    takeBackError(modelId, errorsBefore);
     // v0.23.4 (R4): a new name leaves every score right. So does a new place, when the results name their items; when they
     // don't, it takes away what said that nothing had moved.
     const [before, after] = [orderOf(structure), orderOf(newStructure)];
     const stillRight = isOrder(synthesis?.summary.itemOrder) ? sameItems(before, after) : sameOrder(before, after);
     if (model.synthesisStatus === 'current' && !stillRight) await markOutOfDate(modelId);
-  }, [state, storage, putBackDecision, markOutOfDate]);
+  }, [state, storage, putBackDecision, takeBackError, markOutOfDate]);
 
   const saveComparisons = useCallback(async (layer: string, comparisons: ComparisonMap, seen?: ItemOrder): Promise<void> => {
     const { modelId, structure } = state;
     if (!modelId || !structure) return;
     // v0.23.4: the order they were set in goes with them, whatever the list is when they arrive.
     const order = seen ?? orderOf(structure);
+    const errorsBefore = errorsRef.current;
 
     // Optimistic local update, merged by the reducer into the page's copy as it is THEN (v0.23.3, R1): two matrices can
     // save in one step, and each used to build the whole response from the same render's copy, so the second dropped the
@@ -358,6 +372,7 @@ export function useAHP(userId: string): UseAHPReturn {
     } catch (err) {
       // A3: a sign-out race or permission error surfaces here instead of becoming an unhandled rejection. The page's
       // copy goes back to what is stored (v0.23.3, R2): here in local storage, by the listener in an account.
+      errorsRef.current++;
       console.error('saveComparisons failed:', err);
       const stored = mode === 'local' ? await storage.getResponse(modelId, userId) : null;
       if (stored) dispatch(inDecision(modelId, { type: 'SET_RESPONSE', payload: { userId, response: stored } }));
@@ -372,8 +387,9 @@ export function useAHP(userId: string): UseAHPReturn {
       return;
     }
 
+    takeBackError(modelId, errorsBefore);
     if (state.model?.synthesisStatus === 'current') await markOutOfDate(modelId);
-  }, [state, userId, storage, mode, markOutOfDate]);
+  }, [state, userId, storage, mode, takeBackError, markOutOfDate]);
 
   const runSynthesis = useCallback(async () => {
     const modelId = state.modelId;
@@ -421,6 +437,7 @@ export function useAHP(userId: string): UseAHPReturn {
     } catch (err) {
       if (getSynthesisGeneration() !== myGen) return;
       await storage.updateModel(modelId, { synthesisStatus: 'out_of_date' });
+      errorsRef.current++;
       show({ type: 'SET_ERROR', payload: (err as Error).message });
       show({ type: 'UPDATE_MODEL', payload: { synthesisStatus: 'out_of_date' } });
     }
