@@ -364,6 +364,23 @@ describe('R4: what an update does to an error', () => {
     expect(storedMeta('account', 'm1').synthesisStatus).toBe('out_of_date'); // it was refused
   });
 
+  it.each<[string, () => Record<string, unknown>]>([
+    ['ben’s Voting turned off', () => ({ collaborators: [collaborators('ana')[0], { ...collaborators('ana', 'ben')[1], isVoting: false }] })],
+    ['another answer of ben’s', () => withBen({ '0,1': 3, '0,2': 7 })],
+  ])('a change that comes after Run is pressed and that the run still reads is part of what it used: it says why: %s', async (_name, patch) => {
+    await openPlan('account', { ...UNFINISHED, comparisons: { ...UNFINISHED.comparisons, criteria: { '0,1': 3 } } });
+    await ben(withBen({ '0,1': 3 }));
+    fake.writes = 'late'; // the run's first step is a save
+    await run();
+    await ben(patch());
+    fake.holdGets = PATH; // and then it reads, which takes a moment
+    await answer();
+    await release();
+    expect(pageText()).toContain(REFUSED);
+    await ben({ goal: 'Ben’s' });
+    expect(pageText()).toContain(REFUSED);
+  });
+
   it('a run that is refused after a change of something it does not use: it says why, and goes on saying it', async () => {
     await openPlan('account', UNFINISHED);
     await ben(withBen({ '0,2': 5, '0,1': 3 }));
