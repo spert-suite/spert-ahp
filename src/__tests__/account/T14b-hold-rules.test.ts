@@ -17,7 +17,7 @@ import { authState, makeUser, resetAuth } from '../fakes/fakeAuth';
 import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
 import { holdPlan, registerOpenDecision, resetPendingWrites, settlePendingWrites } from '../../account/pendingWrites';
 import { createModelDoc, createResponseDoc, createStructureDoc } from '../../core/models/AHPModel';
-import type { AHPExportBundle } from '../../types/ahp';
+import type { AHPExportBundle, StructuredItem } from '../../types/ahp';
 import { seedAccountDecision } from './harness';
 import '../../contexts/AuthContext'; // installs the write guard's uid source
 
@@ -70,6 +70,21 @@ describe('K8: what a sign-out holds, and when it asks (v0.23.2)', () => {
     open = { modelId: 'm1', bundle: openBundle('Renamed by Ben') }; // the subscription brought a remote change
     void cloud.updateModel('m1', { status: 'active' } as never);
     expect(holdPlan().holds.map((h) => [h.bundle.meta.title, h.bundle.meta.goal])).toEqual([['Renamed by Ben', 'First unsent']]);
+  });
+
+  it('v0.23.4: an unsent list change is held with the list before it beside each answer, from the page’s copy of that moment', async () => {
+    seedAccountDecision('m1', 'Old', UID);
+    const cloud = new FirestoreAdapter(UID);
+    const bundle = openBundle('Old');
+    const [cost, risk] = ['cost', 'risk'].map((id) => ({ id, label: id, description: '' })) as [StructuredItem, StructuredItem];
+    bundle.structure = { criteria: [cost, risk], alternatives: [], structureVersion: 1 };
+    bundle.responses[UID]!.criteriaMatrix = { '0,1': 5 };
+    open = { modelId: 'm1', bundle };
+    fake.writes = 'hang';
+    void cloud.updateStructure('m1', { criteria: [risk, cost], alternatives: [], structureVersion: 2 });
+    const held = holdPlan().holds[0]!.bundle;
+    expect(held.structure.criteria).toEqual([risk, cost]);
+    expect(held.responses[UID]).toMatchObject({ criteriaMatrix: { '0,1': 5 }, orderBefore: { criteria: ['cost', 'risk'], alternatives: [] } });
   });
 
   it('K8: an unsent edit to a decision that is no longer open is held whole', async () => {

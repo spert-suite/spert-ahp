@@ -409,6 +409,21 @@ describe('the account: list changes and comparisons that start together', () => 
     expect(storedByName('account', 'm1')).toEqual(RED_BLUE);
   });
 
+  it('a list change, then a comparison that doesn’t say its list: it is read in the changed one', async () => {
+    const a = await cloud();
+    await Promise.all([a.updateStructure('m1', list(['Green', 'Red', 'Blue'], 2)), a.saveComparisons('m1', 'ana', 'id-Cost', { '0,1': 7 })]);
+    expect(storedByName('account', 'm1')).toEqual({ ...RED_BLUE, 'Cost: Green>Red': 7 });
+  });
+
+  it('a new name gives the order too: a tab at an earlier version can then move the list, and no answer moves', async () => {
+    const a = await cloud();
+    const named = list(RBG, 1);
+    await a.updateStructure('m1', { ...named, alternatives: named.alternatives.map((x) => (x.id === 'id-Red' ? { ...x, label: 'Rouge' } : x)) });
+    const { criteria, alternatives, structureVersion } = list(['Green', 'Blue', 'Red'], 2); // as v0.23.3 writes it: the list alone
+    seedDoc(PATH, { ...readDoc(PATH)!, criteria, alternatives, structureVersion });
+    expect(storedByName('account', 'm1')).toEqual(RED_BLUE);
+  });
+
   it('a save of who has no response is refused alone; a list change beside it is made', async () => {
     const a = await cloud();
     const change = a.updateStructure('m1', list(['Blue', 'Green'], 2));
