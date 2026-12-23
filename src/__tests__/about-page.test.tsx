@@ -106,10 +106,12 @@ describe('AboutPage (FRAME26 pass 3)', () => {
     expect(open.getAttribute('target')).toBe('_blank');
     expect(open.getAttribute('rel')).toBe('noopener noreferrer');
     expect(words(open)).toBe('Open PDF ↗');
-    // Its name as a screen reader hears it: the "↗" is aria-hidden, the `.sf-sr` text is read.
+    // Its name as a screen reader hears it: the "↗" is aria-hidden, the `.sf-sr` text is read. Contract §7's words, from
+    // stylesheet v6. The text is compared, not the computed name: jsdom trims the hidden span's leading space, and
+    // frame-check holds the name Chrome gives.
     const heard = open.cloneNode(true) as Element;
     heard.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove());
-    expect(heard.textContent).toBe('Open PDF: Quick Reference Guide (opens in a new tab)');
+    expect(heard.textContent).toBe('Open PDF (Quick Reference Guide, opens in a new tab)');
     const more = paras(g);
     expect(more.map(words)).toEqual(['More help in the Help Center ↗']);
     const a = more[0]!.querySelector('a')!;
@@ -184,18 +186,14 @@ describe('AboutPage (FRAME26 pass 3)', () => {
     expect(found.join('')).toBe('®'.repeat(10) + '™™');
   });
 
-  it("no utility or dark: class inside the page but What's new's four utilities (Q1)", () => {
-    // v4 draws links only, and AHP has no page addresses, so What's new is a button with the links' look from the
-    // stylesheet's own tokens. That one element is the only exception, by name.
+  it("no utility or dark: class inside the page; What's new has the links' look from the stylesheet (v6)", () => {
+    // Until v0.23.5 What's new was the one exception: v5 drew links only, so the button carried four utilities.
     const { about } = renderAbout();
     const frame = /^sf-[a-z-]+$/;
-    const offenders = Array.from(about.querySelectorAll('[class]'))
-      .filter((e) => words(e) !== "What's new")
-      .flatMap((e) => Array.from(e.classList))
-      .filter((c) => !frame.test(c));
-    expect(offenders).toEqual([]);
-    const whatsNew = within(sections(about).at(-1)!).getByRole('button');
-    expect(whatsNew.className).toBe('cursor-pointer text-[color:var(--sf-link)] underline underline-offset-2');
+    const classes = Array.from(about.querySelectorAll('[class]')).flatMap((e) => Array.from(e.classList));
+    expect(classes.filter((c) => !frame.test(c))).toEqual([]);
+    const whatsNew = within(sections(about).at(-1)!).getByRole('button', { name: 'What’s new' });
+    expect(whatsNew.className).toBe('sf-link');
   });
 });
 

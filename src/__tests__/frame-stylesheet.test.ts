@@ -18,7 +18,7 @@ import { describe, it, expect } from 'vitest';
  * It sits in `src/__tests__/`, which `tsc -b` never compiles (as `copyright-headers.test.ts` explains), so it was
  * type-checked standalone under `--strict --noUncheckedIndexedAccess --noUnusedLocals --noUnusedParameters`.
  */
-const PINNED = '75b9b3d3d26eedb13c7040a56ba7e74d'; // v5 (v0.23.2): adds `.sf-mark.sf-mark--inline` (ACCT26 D17)
+const PINNED = '5e1df0cf9cabc3494f80bef76188c4f1'; // v6 (v0.23.5): About's "↗" stays with its link, and `.sf-about .sf-link`
 const SRC = join(process.cwd(), 'src');
 const VENDORED = join(SRC, 'styles', 'spert-frame.css');
 const INDEX_CSS = join(SRC, 'index.css');
