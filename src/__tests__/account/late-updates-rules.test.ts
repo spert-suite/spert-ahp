@@ -19,7 +19,7 @@ import { hasEditOnItsWay, holdPlan, registerOpenDecision, resetPendingWrites, se
 import { createModelDoc, createResponseDoc, createStructureDoc } from '../../core/models/AHPModel';
 import { keepSame } from '../../lib/keepSame';
 import { dismissGuardedLoad, isGuardedLoad, reportGuardedLoad } from '../../lib/cloudLoadNotices';
-import type { AHPExportBundle } from '../../types/ahp';
+import type { AHPExportBundle, ModelDoc, StructureDoc } from '../../types/ahp';
 import { seedAccountDecision } from './harness';
 import '../../contexts/AuthContext'; // installs the write guard's uid source
 
@@ -52,8 +52,8 @@ afterEach(() => { stop(); vi.restoreAllMocks(); });
 /** A write of this kind that is answered only when told: with `false`, it fails. */
 function onItsWay(kind: WriteKind, modelId = 'm1') {
   let answer!: (well: boolean) => void;
-  const apply = (b: AHPExportBundle) => b;
-  const p = trackWrite({ kind, modelId, apply }, () => new Promise<void>((yes, no) => { answer = (well) => (well ? yes() : no(new Error('refused'))); }));
+  const sets = { nothing: (b: AHPExportBundle) => b };
+  const p = trackWrite({ kind, modelId, sets }, () => new Promise<void>((yes, no) => { answer = (well) => (well ? yes() : no(new Error('refused'))); }));
   p.catch(() => {});
   return answer;
 }
@@ -116,7 +116,7 @@ describe('R2: nothing skipped is lost', () => {
     expect(goals).toEqual([]);
     answerWrites();
     await soon();
-    expect(goals).toEqual(['Ben’s']);
+    expect(new Set(goals)).toEqual(new Set(['Ben’s'])); // by the SDK's event, and by the answer
   });
 
   it('a write of another kind that the SDK has queued: what it says is not shown before it is confirmed', async () => {
@@ -143,6 +143,29 @@ describe('R2: nothing skipped is lost', () => {
     expect(goals).toEqual(['Ben’s']);
   });
 
+  it('the SDK answers a write before it tells its listeners: what it had told them before is not shown meanwhile', async () => {
+    const answer = onItsWay('edit');
+    writeElsewhere(PATH, { goal: 'Before' });
+    await soon();
+    writeElsewhere(PATH, { goal: 'With the change' }); // told by a timer, as the SDK does
+    answer(true);
+    await Promise.resolve().then(() => {}).then(() => {});
+    expect(goals).toEqual([]);
+    await soon();
+    expect(new Set(goals)).toEqual(new Set(['With the change']));
+  });
+
+  it('a listener that is stopped between the answer and that moment takes nothing in', async () => {
+    const answer = onItsWay('edit');
+    writeElsewhere(PATH, { goal: 'Ben’s' });
+    await soon();
+    answer(true);
+    await Promise.resolve().then(() => {}).then(() => {});
+    stop();
+    await soon();
+    expect(goals).toEqual([]);
+  });
+
   it('a listener that was stopped, or has ended, takes nothing in when a write is answered', async () => {
     const answer = onItsWay('edit');
     writeElsewhere(PATH, { goal: 'Ben’s' });
@@ -164,49 +187,140 @@ describe('R2: nothing skipped is lost', () => {
   });
 });
 
-describe('R3: a later edit that was answered, behind an earlier one that was not', () => {
-  const title = () => holdPlan().holds.map((h) => h.bundle.meta.title);
-  let page = bundle('Plan');
+describe('R3: what is held of an edit that failed, and of a later one that was answered', () => {
+  const T = { '0,1': 3, '0,2': 3, '1,2': 3 };
+  const item = (id: string, label = id) => ({ id, label, description: '' });
+  const lists = (labels: string[]): StructureDoc => ({ criteria: labels.map((l, i) => item(`f${i}`, l)), alternatives: ['a', 'b', 'c'].map((x) => item(x)), structureVersion: 1 });
+  let page: AHPExportBundle;
   beforeEach(() => {
-    page = bundle('Plan');
+    const own = { ...createResponseDoc('ana'), alternativeMatrices: { f0: T, f1: T } };
+    page = { ...bundle('Plan'), structure: lists(['Cost', 'Risk']), responses: { ana: own } };
+    writeElsewhere(PATH, { ...page.structure, responses: page.responses });
     registerOpenDecision(() => ({ modelId: 'm1', bundle: page }));
   });
-  const set = (value: string, run: () => Promise<void>) => {
-    const p = trackWrite({ kind: 'edit', modelId: 'm1', apply: (b) => ({ ...b, meta: { ...b.meta, title: value } }) }, run);
-    page = { ...page, meta: { ...page.meta, title: value } };
-    return p.catch(() => {});
+  /** The page as it is after someone else's change, or one's own. */
+  const now = (meta: Partial<ModelDoc>, more: Partial<AHPExportBundle> = {}) => { page = { ...page, ...more, meta: { ...page.meta, ...meta } }; };
+  const held = () => holdPlan().holds.map((h) => h.bundle)[0];
+  const refused = async (write: () => Promise<void>) => {
+    fake.writes = 'fail';
+    await write().catch(() => {});
+    fake.writes = 'ok';
   };
+  const answers = (value: number, layer: string) => () => cloud.saveComparisons('m1', 'ana', layer, { '0,1': value }, { criteria: ['f0', 'f1'], alternatives: ['a', 'b', 'c'] });
+  const cell = (layer: string) => held()?.responses['ana']!.alternativeMatrices[layer]!['0,1'];
 
-  it('the earlier one failed: the hold has the later one, and the earlier does not come back over it', async () => {
-    await set('First', () => Promise.reject(new Error('refused')));
-    await set('Second', () => Promise.resolve());
-    expect(title()).toEqual(['Second']);
-    expect(holdPlan().lost).toBe(false);
-    expect(await settlePendingWrites(50)).toBe('failed'); // the first is still unsent, as before
+  it('a title that failed, and a later one that was answered: nothing is left to hold', async () => {
+    await refused(() => cloud.updateModel('m1', { title: 'First' }));
+    expect(await settlePendingWrites(50)).toBe('failed');
+    await cloud.updateModel('m1', { title: 'Second' });
+    expect(holdPlan()).toEqual({ holds: [], lost: false });
+    expect(await settlePendingWrites(50)).toBe('ok');
   });
 
-  it('the earlier one is answered last: then nothing is left to hold', async () => {
-    let answer!: () => void;
-    const first = set('First', () => new Promise((r) => { answer = r; }));
-    await set('Second', () => Promise.resolve());
-    expect(title()).toEqual(['Second']);
-    answer();
-    await first;
-    await soon();
+  it('what the later one did not say stays: of a title and a goal, the goal', async () => {
+    await refused(() => cloud.updateModel('m1', { title: 'First', goal: 'Mine' }));
+    now({ title: 'Second' });
+    await cloud.updateModel('m1', { title: 'Second' });
+    now({ title: 'Ben’s', goal: 'Ben’s' });
+    await cloud.updateModel('m1', { completionTier: 1 });
+    expect(held()?.meta).toMatchObject({ title: 'Ben’s', goal: 'Mine' });
+    expect(await settlePendingWrites(50)).toBe('failed');
+  });
+
+  it('a title that failed, and a later list that was answered: the title is held, and the list as others have made it since', async () => {
+    await refused(() => cloud.updateModel('m1', { title: 'First' }));
+    await cloud.updateStructure('m1', lists(['Price', 'Risk']));
+    now({}, { structure: lists(['Total cost', 'Risk', 'Speed']) });
+    await cloud.updateModel('m1', { goal: 'Mine' });
+    expect(held()?.meta.title).toBe('First');
+    expect(held()?.structure.criteria.map((x) => x.label)).toEqual(['Total cost', 'Risk', 'Speed']);
+  });
+
+  it('a list that failed, and a later title that was answered: the list is held, and the title as others have made it since', async () => {
+    await refused(() => cloud.updateStructure('m1', lists(['Price', 'Risk'])));
+    await cloud.updateModel('m1', { title: 'Second' });
+    now({ title: 'Ben’s' });
+    await cloud.updateModel('m1', { goal: 'Mine' });
+    expect(held()?.structure.criteria.map((x) => x.label)).toEqual(['Price', 'Risk']);
+    expect(held()?.meta.title).toBe('Ben’s');
+    await cloud.updateStructure('m1', lists(['Price 2', 'Risk'])); // both lists are saved whole: one part
+    expect(holdPlan()).toEqual({ holds: [], lost: false });
+  });
+
+  it.each([['the same', 'f0', undefined, undefined], ['another', 'f1', 9, 3]])('a comparison that failed, and a later one that was answered, in %s layer', async (_which, layer, first, other) => {
+    await refused(answers(9, 'f0'));
+    await answers(5, layer)();
+    await cloud.updateModel('m1', { goal: 'Mine' }); // the page, by now, has the second one as others have made it since
+    expect(cell('f0')).toBe(first);
+    expect(cell('f1')).toBe(other);
+  });
+
+  it('a whole response (nothing in the app saves one in an account) is a part of its own: a comparison takes nothing from it', async () => {
+    await refused(() => cloud.updateResponse('m1', 'ana', { status: 'submitted' }));
+    await answers(5, 'f0')();
+    expect(held()?.responses['ana']!.status).toBe('submitted');
+    await cloud.updateResponse('m1', 'ana', { status: 'in_progress' });
     expect(holdPlan().holds).toEqual([]);
+  });
+
+  /** A title and a goal, answered only when told. */
+  const title = (value: string) => { const answer = later({ title: value }); now({ title: value }); return answer; };
+  const later = (meta: Partial<ModelDoc>) => {
+    let answer!: (well: boolean) => void;
+    const sets = Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, (b: AHPExportBundle) => ({ ...b, meta: { ...b.meta, [k]: v } })]));
+    trackWrite({ kind: 'edit', modelId: 'm1', sets }, () => new Promise<void>((yes, no) => { answer = (well) => (well ? yes() : no(new Error('refused'))); })).catch(() => {});
+    return async (well: boolean) => { answer(well); await soon(); };
+  };
+
+  it.each([[true], [false]])('answered while the earlier one is pending: it stays over that one, until that one is settled (well: %s)', async (well) => {
+    const first = title('First');
+    await title('Second')(true);
+    expect(held()?.meta.title).toBe('Second');
+    await first(well);
+    expect(holdPlan()).toEqual({ holds: [], lost: false });
     expect(await settlePendingWrites(50)).toBe('ok');
+  });
+
+  it('the earlier one, of another field, fails after it: only that one is held', async () => {
+    const goal = later({ goal: 'Mine' });
+    await title('Second')(true);
+    await goal(false);
+    now({ title: 'Ben’s' });
+    await later({ status: 'open' as never })(true);
+    expect(held()?.meta).toMatchObject({ title: 'Ben’s', goal: 'Mine' });
+  });
+
+  it('one that failed, one still pending and one answered: the last stays until the second is settled, and then takes the title from both', async () => {
+    await title('First')(false);
+    const second = title('Second');
+    await title('Third')(true);
+    expect(held()?.meta.title).toBe('Third');
+    await second(false);
+    expect(holdPlan()).toEqual({ holds: [], lost: false });
+  });
+
+  it('an answered one takes nothing from a later one that failed', async () => {
+    const [first, second] = [title('First'), title('Second')];
+    await second(false);
+    await first(true);
+    expect(held()?.meta.title).toBe('Second');
+  });
+
+  it('nor from another decision’s', async () => {
+    trackWrite({ kind: 'edit', modelId: 'm2', sets: { title: (b) => ({ ...b }) } }, () => Promise.reject(new Error('refused'))).catch(() => {});
+    await title('Second')(true);
+    expect(await settlePendingWrites(50)).toBe('failed');
   });
 
   it.each<[WriteKind, string]>([['edit', 'm2'], ['member', 'm1'], ['reorder', 'm1']])('an earlier %s of %s that is not answered is no reason to hold an answered edit', async (kind, modelId) => {
     onItsWay(kind, modelId);
-    await set('First', () => Promise.resolve());
-    expect(title()).toEqual([]);
+    await title('First')(true);
     expect(holdPlan().holds).toEqual([]);
   });
 
   it('an answered edit that changes nothing any more is not a lost one', async () => {
-    void set('First', () => new Promise(() => {}));
-    await trackWrite({ kind: 'edit', modelId: 'm1', apply: (b) => b }, () => Promise.resolve());
+    title('First');
+    await trackWrite({ kind: 'edit', modelId: 'm1', sets: { nothing: (b) => b } }, () => Promise.resolve());
     expect(holdPlan().lost).toBe(false);
   });
 });

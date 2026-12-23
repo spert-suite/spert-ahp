@@ -63,10 +63,11 @@ const inDecision = (modelId: string, action: AHPAction): AHPAction => ({ type: '
 /** What a run depends on: the items and their names, the tier, who votes, and everyone's answers by item. No times. */
 function runInputs({ structure, model, collaborators, responses }: AHPState): string {
   if (!structure) return '';
+  const pairs = (m: ComparisonMap | undefined) => Object.entries(m ?? {}).sort(); // stored, the pairs can stand in any order
   const named = (items: StructureDoc['criteria']) => items.map(({ id, label }) => [id, label]);
   const answers = collaborators.map(({ userId, isVoting }) => {
     const r = responses[userId] && inListOrder(responses[userId], structure);
-    return [userId, isVoting, r && [r.criteriaMatrix, structure.criteria.map((c) => r.alternativeMatrices[c.id])]];
+    return [userId, isVoting, r && [pairs(r.criteriaMatrix), structure.criteria.map((c) => pairs(r.alternativeMatrices[c.id]))]];
   });
   return JSON.stringify([named(structure.criteria), named(structure.alternatives), model?.completionTier, answers]);
 }
@@ -443,12 +444,16 @@ export function useAHP(userId: string): UseAHPReturn {
     // status but subsequent gen-checks will prevent further dispatches or writes.
     if (getSynthesisGeneration() !== myGen) return;
 
+    // What the run uses (v0.23.6), so that a refusal is measured on that: the list and the tier it started with, and the
+    // people and their answers as it reads them. The page can change meanwhile, by the very answer it lacked.
+    const used = { ...latestRef.current, structure: state.structure, model: state.model };
     try {
       const { synthesisId, bundle } = await computeSynthesis({
         modelId,
         structure: state.structure,
         model: state.model,
         storage,
+        used,
       });
       if (getSynthesisGeneration() !== myGen) return; // sign-out during computeSynthesis
 
@@ -469,10 +474,8 @@ export function useAHP(userId: string): UseAHPReturn {
       show({ type: 'SET_LOADING', payload: false });
     } catch (err) {
       if (getSynthesisGeneration() !== myGen) return;
-      // Now, not when the write below is answered: an answer that arrives in between may be the very one it lacked.
-      const refusedOn = runInputs(latestRef.current);
       await storage.updateModel(modelId, { synthesisStatus: 'out_of_date' });
-      show({ type: 'SET_ERROR', payload: (err as Error).message, refusedOn });
+      show({ type: 'SET_ERROR', payload: (err as Error).message, refusedOn: runInputs(used) });
       show({ type: 'UPDATE_MODEL', payload: { synthesisStatus: 'out_of_date' } });
     }
   }, [state.modelId, state.structure, state.model, storage, dispatch]);

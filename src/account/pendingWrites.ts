@@ -31,9 +31,11 @@ import type { AHPExportBundle } from '../types/ahp';
  *     re-applied in registration order. An intent that leaves its input unchanged is lost, not held; a decision whose
  *     every unsent change was such an intent is not held at all.
  *  5. An entry leaves when its own write resolves. A failed whole-value entry also leaves when a later write of the
- *     same kind and decision resolves; a failed edit, delete, leave or member write stays until the session ends. An
- *     edit that resolves while an earlier one of its decision is still here stays behind it, answered (v0.23.6): the
- *     earlier one, re-applied without it, would bring back the answer it replaced.
+ *     same kind and decision resolves; a failed delete, leave or member write stays until the session ends. An edit that
+ *     resolves while an earlier one of its decision is still pending stays behind it, answered (v0.23.6): the earlier
+ *     one, re-applied without it, would bring back what it replaced. When it leaves, every earlier failed edit of the
+ *     decision loses the parts it set (`sets`): from then on the account's own copy has them, with whatever others make
+ *     of them. What is left of a failed edit stays until the session ends; one with nothing left goes.
  *  6. When a delete or a leave resolves, the decision is gone for this person (v0.23.3): every entry of it, and its
  *     base, is forgotten, and a write of it made after that (the status change that follows a comparison's save, say) is
  *     not registered, until the decision is opened again.
@@ -48,14 +50,14 @@ import type { AHPExportBundle } from '../types/ahp';
 
 export type WriteKind = 'edit' | 'create' | 'replace' | 'reorder' | 'attribution' | 'synthesis' | 'delete' | 'leave' | 'member';
 
-/** An edit's change, re-applied to a copy of the decision (an idempotent merge). */
+/** One part of an edit's change, re-applied to a copy of the decision (an idempotent merge). */
 export type WriteIntent = (bundle: AHPExportBundle) => AHPExportBundle;
 
 export interface WriteMeta {
   kind: WriteKind;
   modelId?: string;
-  /** `edit` only. */
-  apply?: WriteIntent;
+  /** `edit` only: its change, by the part of the decision it sets. Two edits that set the same thing name it alike. */
+  sets?: Record<string, WriteIntent>;
   /** `create` and `replace` only: the decision as the write makes it. */
   base?: AHPExportBundle;
 }
@@ -66,7 +68,7 @@ export interface FlushParticipant {
 }
 
 interface Entry extends WriteMeta {
-  /** 'answered' (an edit only): rule 5, kept behind an earlier edit that is not. */
+  /** 'answered' (an edit only): rule 5, kept behind an earlier edit that is still pending. */
   state: 'pending' | 'failed' | 'answered';
   settled: Promise<void>;
 }
@@ -122,10 +124,9 @@ export function trackWrite<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T
     () => {
       if (gen !== generation) return;
       const e = entries.get(id);
-      if (e && meta.kind === 'edit') {
-        e.state = 'answered';
-        forgetAnswered(meta.modelId);
-      } else entries.delete(id);
+      if (e && meta.kind === 'edit') e.state = 'answered';
+      else entries.delete(id);
+      forgetAnswered(meta.modelId);
       if (meta.modelId && (meta.kind === 'delete' || meta.kind === 'leave')) forgetDecision(meta.modelId);
       if (WHOLE_VALUE.has(meta.kind)) {
         for (const [k, e] of entries) {
@@ -138,19 +139,31 @@ export function trackWrite<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T
       if (gen !== generation) return;
       const e = entries.get(id);
       if (e) e.state = 'failed';
+      forgetAnswered(meta.modelId);
+      dropBaseIfIdle(meta.modelId);
     },
   );
   entries.set(id, { ...meta, state: 'pending', settled });
-  if (meta.kind === 'edit') void settled.then(() => takeInNewest(meta.modelId));
+  // A moment later: the SDK answers a write before it tells its listeners of it, and those are told by a timer too.
+  if (meta.kind === 'edit') void settled.then(() => setTimeout(() => takeInNewest(meta.modelId), 0));
   return p;
 }
 
-/** Rule 5: an answered edit goes once no earlier edit of its decision is left. */
+/** Rule 5: an answered edit goes once no earlier edit of its decision is pending, and takes what it set from failed ones. */
 function forgetAnswered(modelId: string | undefined): void {
+  const failed = new Map<number, Entry>();
   for (const [k, e] of entries) {
     if (e.modelId !== modelId || e.kind !== 'edit') continue;
-    if (e.state !== 'answered') return;
+    if (e.state === 'pending') return;
+    if (e.state === 'failed') {
+      failed.set(k, e);
+      continue;
+    }
     entries.delete(k);
+    for (const [earlier, { sets = {} }] of failed) {
+      for (const part of Object.keys(e.sets ?? {})) delete sets[part];
+      if (Object.keys(sets).length === 0) entries.delete(earlier);
+    }
   }
 }
 
@@ -241,11 +254,11 @@ function reapply(base: AHPExportBundle, list: readonly Entry[]): { bundle: AHPEx
   let changed = false;
   let lost = false;
   for (const e of list) {
-    if (e.kind !== 'edit' || !e.apply) {
+    if (e.kind !== 'edit') {
       changed = true; // a create or replace: its content is the change
       continue;
     }
-    const next = e.apply(bundle);
+    const next = Object.values(e.sets ?? {}).reduce((b, set) => set(b), bundle);
     if (next === bundle) lost ||= e.state !== 'answered'; // the intent could not carry its change
     else [bundle, changed] = [next, true];
   }

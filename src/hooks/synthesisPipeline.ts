@@ -17,11 +17,13 @@ import { inListOrder, orderOf } from '../core/answerOrder';
 import { hashObject } from './hashObject';
 import { MAX_COMPARISON_ITEMS, ERROR_CODES, exceedsComparisonLimit } from '../core/models/constants';
 import type {
+  CollaboratorDoc,
   ComparisonMap,
   ConcordanceInterpretation,
   ConsistencyResult,
   ModelDoc,
   PairCoverageDiagnostic,
+  ResponseDoc,
   StorageAdapter,
   StructureDoc,
   StructuredItem,
@@ -81,6 +83,8 @@ export interface ComputeSynthesisInputs {
   structure: StructureDoc;
   model: ModelDoc;
   storage: StorageAdapter;
+  /** Given the people and the answers the run read, once it has them all (v0.23.6). */
+  used?: { collaborators: CollaboratorDoc[]; responses: Record<string, ResponseDoc> };
 }
 
 export interface ComputeSynthesisResult {
@@ -106,7 +110,7 @@ export interface ComputeSynthesisResult {
 export async function computeSynthesis(
   inputs: ComputeSynthesisInputs,
 ): Promise<ComputeSynthesisResult> {
-  const { modelId, structure, model, storage } = inputs;
+  const { modelId, structure, model, storage, used } = inputs;
   const n = structure.criteria.length;
   const numAlts = structure.alternatives.length;
   const completionTier = model.completionTier;
@@ -126,10 +130,12 @@ export async function computeSynthesis(
   const individualCR: Record<string, { criteria: ConsistencyResult }> = {};
   const voterTimestamps: Record<string, number> = {};
   const isVotingSnapshot: Record<string, boolean> = {};
+  const responses: Record<string, ResponseDoc> = {};
 
   for (const collab of collabs) {
     const stored = await storage.getResponse(modelId, collab.userId);
     if (!stored) continue;
+    responses[collab.userId] = stored;
     // By the positions of the list this run started with, whatever has happened to the list since (v0.23.4).
     const response = inListOrder(stored, structure);
 
@@ -155,6 +161,8 @@ export async function computeSynthesis(
       });
     }
   }
+
+  if (used) Object.assign(used, { collaborators: collabs, responses });
 
   // ── Aggregate criteria ──────────────────────────────────────────
   const { consensusComparisons: critConsensus, pairCoveragePercent } = aggregateLayer(

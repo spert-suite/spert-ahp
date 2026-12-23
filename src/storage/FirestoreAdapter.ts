@@ -26,7 +26,7 @@ import { createResponseDoc } from '../core/models/AHPModel';
 import { orderOf, withAnswers, withOrderBefore } from '../core/answerOrder';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
-import { hasEditOnItsWay, registerListener, rememberDecision, trackWrite, type WriteMeta } from '../account/pendingWrites';
+import { hasEditOnItsWay, registerListener, rememberDecision, trackWrite, type WriteIntent, type WriteMeta } from '../account/pendingWrites';
 import { guardWrite } from '../account/session';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import {
@@ -1166,10 +1166,13 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
     );
   }
   override updateModel(modelId: string, partialMeta: Partial<ModelDoc>): Promise<void> {
-    return this.w(
-      { kind: 'edit', modelId, apply: (b) => ({ ...b, meta: { ...b.meta, ...partialMeta } }) },
-      () => super.updateModel(modelId, partialMeta),
+    const sets = Object.fromEntries(
+      Object.entries(partialMeta).map(([field, value]): [string, WriteIntent] => [
+        `meta ${field}`,
+        (b) => ({ ...b, meta: { ...b.meta, [field]: value } }),
+      ]),
     );
+    return this.w({ kind: 'edit', modelId, sets }, () => super.updateModel(modelId, partialMeta));
   }
   override deleteModel(modelId: string): Promise<void> {
     return this.w({ kind: 'delete', modelId }, () => super.deleteModel(modelId));
@@ -1182,9 +1185,11 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
       {
         kind: 'edit',
         modelId,
-        // The page's copy from when the change was made has the list and the answers of one moment, so the orders it
-        // gives are right wherever the change ends up.
-        apply: (b) => ({ ...b, structure: structureDoc, responses: withOrderBefore(b.responses, b.structure).responses }),
+        // Both lists are one part: each save writes both. The page's copy from when the change was made has the list and
+        // the answers of one moment, so the orders it gives are right wherever the change ends up.
+        sets: {
+          structure: (b) => ({ ...b, structure: structureDoc, responses: withOrderBefore(b.responses, b.structure).responses }),
+        },
       },
       () => super.updateStructure(modelId, structureDoc),
     );
@@ -1210,9 +1215,12 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
       {
         kind: 'edit',
         modelId,
-        apply: (b) => {
-          const cur = b.responses[userId];
-          return cur ? { ...b, responses: { ...b.responses, [userId]: { ...cur, ...partial } } } : b;
+        // One part, whatever `partial` has: nothing in the app calls this in an account.
+        sets: {
+          [`response ${userId}`]: (b) => {
+            const cur = b.responses[userId];
+            return cur ? { ...b, responses: { ...b.responses, [userId]: { ...cur, ...partial } } } : b;
+          },
         },
       },
       () => super.updateResponse(modelId, userId, partial),
@@ -1229,11 +1237,13 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
       {
         kind: 'edit',
         modelId,
-        apply: (b) => {
-          const cur = b.responses[userId];
-          if (!cur) return b;
-          const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, comparisons);
-          return { ...b, responses: { ...b.responses, [userId]: next } };
+        sets: {
+          [`answers ${userId} ${layer}`]: (b) => {
+            const cur = b.responses[userId];
+            if (!cur) return b;
+            const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, comparisons);
+            return { ...b, responses: { ...b.responses, [userId]: next } };
+          },
         },
       },
       () => super.saveComparisons(modelId, userId, layer, comparisons, seen),

@@ -228,6 +228,31 @@ describe('fault (b), R3: a sign-out in the middle holds what the person said', (
   });
 });
 
+it('a comparison that was refused, then a new name and a title that were stored: what is kept has what ben made of the list since', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await openPlan('account', { ...PLAN, as: 'editor' });
+  const role = (ana: string) => ben({ members: { ben: 'owner', ana }, collaborators: [{ userId: 'ben', role: 'owner', isVoting: true }, { userId: 'ana', role: ana, isVoting: true }] });
+  await go('Compare');
+  await layer('Cost');
+  await rate(0);
+  await role('viewer');
+  await wait(PAUSE); // refused
+  await flush();
+  await role('editor');
+  await go('Decision');
+  await typeInto(factorField(1), 'Price');
+  await flush();
+  expect(storedLabels('account', 'm1')).toBe('Price,Risk / A,B,C');
+  await ben({ criteria: [['Cost', 'Total cost'], ['Risk', 'Risk'], ['Speed', 'Speed']].map(([id, label]) => ({ id: `id-${id}`, label, description: '' })) });
+  await typeInto(titleField(), 'Plan 2');
+  await flush();
+  await signOutViaDialog('Keep them in this browser and sign out');
+  const kept = held()['m1']!;
+  expect(kept.meta.title).toBe('Plan 2');
+  expect(kept.structure.criteria.map((x) => x.label)).toEqual(['Total cost', 'Risk', 'Speed']);
+  expect(kept.responses['ana']!.alternativeMatrices['id-Cost']).toEqual({ ...T, '0,1': 5 });
+});
+
 describe('R4: what an update does to an error', () => {
   const run = async () => { await go('Results'); await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Run Synthesis$|^Re-run/ })); }); await flush(); };
   const REFUSED = "Synthesis can't run yet";
@@ -310,6 +335,54 @@ describe('R4: what an update does to an error', () => {
     expect(pageText()).not.toContain(REFUSED);
   });
 
+  /** What the run reads last, ben's answers, is kept from it until told; what is stored meanwhile is not in them. */
+  const lastReadHeld = () => {
+    let go!: () => void;
+    const held = new Promise<void>((r) => { go = r; });
+    const read = FirestoreAdapter.prototype.getResponse;
+    vi.spyOn(FirestoreAdapter.prototype, 'getResponse').mockImplementation(async function (this: FirestoreAdapter, id, uid) {
+      const r = await read.call(this, id, uid);
+      if (uid === 'ben') await held;
+      return r;
+    });
+    return async () => { await act(async () => go()); await flush(); };
+  };
+
+  it.each<[string, () => Record<string, unknown>]>([
+    ['the answer it lacked', () => withBen(T)],
+    ['ben’s Voting turned off', () => ({ collaborators: [collaborators('ana')[0], { ...collaborators('ana', 'ben')[1], isVoting: false }] })],
+    ['the factor no one had compared removed', () => ({ criteria: ['Cost', 'Risk'].map((l) => ({ id: `id-${l}`, label: l, description: '' })) })],
+    ['the tier', () => ({ completionTier: 1 })],
+  ])('a run that is refused once something it used has changed: nothing is said: %s', async (_name, patch) => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,1': 3 }));
+    const read = lastReadHeld();
+    await run();
+    await ben(patch());
+    await read();
+    expect(pageText()).not.toContain(REFUSED);
+    expect(storedMeta('account', 'm1').synthesisStatus).toBe('out_of_date'); // it was refused
+  });
+
+  it('a run that is refused after a change of something it does not use: it says why, and goes on saying it', async () => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,2': 5, '0,1': 3 }));
+    const read = lastReadHeld();
+    await run();
+    await ben({ goal: 'Ben’s', ...withBen({ '0,1': 3, '0,2': 5 }) });
+    await read();
+    expect(pageText()).toContain(REFUSED);
+    await ben({ goal: 'Ben’s again' });
+    expect(pageText()).toContain(REFUSED);
+  });
+
+  it('a run whose reading fails says so', async () => {
+    await openPlan('account', PLAN);
+    vi.spyOn(FirestoreAdapter.prototype, 'getResponse').mockRejectedValueOnce(new Error('No connection'));
+    await run();
+    expect(pageText()).toContain('No connection');
+  });
+
   it('a run while ben changes something: its results and his change are both there', async () => {
     await openPlan('account', PLAN);
     fake.writes = 'late';
@@ -341,6 +414,24 @@ describe('R4: what an update does to an error', () => {
     await flush();
     await go('Results');
     expect(pageText()).not.toContain('Save failed.');
+  });
+
+  it('“Save failed”: a title that was not sent, since the session changed, does not end it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openPlan('account', PLAN);
+    await go('Compare');
+    await layer('Cost');
+    fake.writes = 'fail';
+    await rate(0);
+    await layer('Risk');
+    await flush();
+    fake.writes = 'ok';
+    await go('Decision');
+    vi.spyOn(FirestoreAdapter.prototype, 'updateModel').mockRejectedValueOnce(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
+    await typeInto(titleField(), 'Plan 2');
+    await flush();
+    await go('Results');
+    expect(pageText()).toContain('Save failed.');
   });
 
   it('“Save failed”: an earlier save that is answered after it does not end it', async () => {
