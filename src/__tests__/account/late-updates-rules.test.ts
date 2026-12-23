@@ -281,6 +281,21 @@ describe('R3: what is held of an edit that failed, and of a later one that was a
     expect(await settlePendingWrites(50)).toBe('ok');
   });
 
+  it('with nothing left to hold, the copy it was held with goes too: a later change of a decision that is not open has none', async () => {
+    const first = title('First');
+    await title('Second')(true);
+    await first(false);
+    registerOpenDecision(() => null);
+    later({ goal: 'Mine' });
+    expect(holdPlan()).toEqual({ holds: [], lost: true });
+  });
+
+  it('a comparison of someone else’s in the same layer takes nothing', async () => {
+    await refused(answers(9, 'f0'));
+    await trackWrite({ kind: 'edit', modelId: 'm1', sets: { 'answers ben f0': (b) => ({ ...b }) } }, () => Promise.resolve());
+    expect(cell('f0')).toBe(9);
+  });
+
   it('the earlier one, of another field, fails after it: only that one is held', async () => {
     const goal = later({ goal: 'Mine' });
     await title('Second')(true);
