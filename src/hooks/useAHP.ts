@@ -14,7 +14,9 @@ import {
   tryDeserializeSynthesis,
   type FirestoreSynthesis,
 } from '../storage/firestoreSynthesisCodec';
-import { allInListOrder, orderOf, withAnswers, withOrderBefore } from '../core/answerOrder';
+import { allInListOrder, isOrder, namesNoItem, orderOf, sameOrder, withAnswers, withOrderBefore } from '../core/answerOrder';
+import { sameItems } from '../core/resultsOrder';
+import { useShownResults } from './useShownResults';
 import { computeSynthesis } from './synthesisPipeline';
 import { getSynthesisGeneration } from '../lib/synthesisGeneration';
 import { registerOpenDecision } from '../account/pendingWrites';
@@ -101,7 +103,8 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
     case 'SET_SYNTHESIS':
       return { ...state, synthesis: action.payload };
     case 'SET_LOADING':
-      return { ...state, loading: action.payload };
+      // A run that starts, or ends well, has no refusal (v0.23.4: Results shows one beside older results too).
+      return { ...state, loading: action.payload, error: null };
     case 'SET_ERROR':
       return { ...state, error: action.payload, loading: false };
     case 'SET_MEMBERSHIP':
@@ -137,7 +140,11 @@ async function readDecision(storage: StorageAdapter, modelId: string) {
       Promise.all(collabs.map((c) => storage.getResponse(modelId, c.userId))),
       publishedSynthesisId ? storage.getSynthesis(modelId, publishedSynthesisId).catch(unreadable) : null,
     ]);
-    return { ...data, collabs, responses, synthesis };
+    // Results from before v0.23.4 are confirmed by the save times of the voters they name, those who left included.
+    const named = isOrder(synthesis?.summary.itemOrder) ? [] : Object.keys(synthesis?.summary.isVotingSnapshot ?? {});
+    const left = named.filter((id) => !collabs.some((c) => c.userId === id));
+    const leftResponses = await Promise.all(left.map((id) => storage.getResponse(modelId, id)));
+    return { ...data, collabs, responses, synthesis, leftResponses };
   } finally {
     stopListening();
   }
@@ -239,7 +246,7 @@ export function useAHP(userId: string): UseAHPReturn {
       show({ type: 'SET_ERROR', payload: `Model ${modelId} not found` });
       return;
     }
-    const { collabs, responses, synthesis } = data;
+    const { collabs, responses, synthesis, leftResponses } = data;
 
     // Self-heal: if the current user is a collaborator without a response slot,
     // create one. Covers legacy shared models where addCollaborator did not
@@ -259,7 +266,8 @@ export function useAHP(userId: string): UseAHPReturn {
       payload: { modelId, meta: data.meta, structure: data.structure },
     });
     show({ type: 'SET_COLLABORATORS', payload: collabs });
-    const found = collabs.flatMap((c, i) => (responses[i] ? [[c.userId, responses[i]] as const] : []));
+    const found = [...collabs.map((c, i) => [c.userId, responses[i]] as const), ...leftResponses.map((r) => [r?.userId, r] as const)]
+      .flatMap(([id, r]) => (id && r ? [[id, r] as const] : []));
     show({ type: 'SET_RESPONSES', payload: Object.fromEntries(found) });
     if (synthesis) show({ type: 'SET_SYNTHESIS', payload: synthesis });
   }, [userId, storage]);
@@ -317,7 +325,7 @@ export function useAHP(userId: string): UseAHPReturn {
   }, [state, storage, putBackDecision]);
 
   const updateStructure = useCallback(async (newStructure: StructureDoc): Promise<void> => {
-    const { modelId, model, structure, responses } = state;
+    const { modelId, model, structure, responses, synthesis } = state;
     if (!modelId || !model || !structure) return;
     dispatch(inDecision(modelId, { type: 'SET_STRUCTURE', payload: newStructure }));
     try {
@@ -326,7 +334,11 @@ export function useAHP(userId: string): UseAHPReturn {
       await putBackDecision(modelId, { meta: model, structure }, Object.keys(responses));
       throw err;
     }
-    if (model.synthesisStatus === 'current') await markOutOfDate(modelId);
+    // v0.23.4 (R4): a new name leaves every score right. So does a new place, when the results name their items; when they
+    // don't, it takes away what said that nothing had moved.
+    const [before, after] = [orderOf(structure), orderOf(newStructure)];
+    const stillRight = isOrder(synthesis?.summary.itemOrder) ? sameItems(before, after) : sameOrder(before, after);
+    if (model.synthesisStatus === 'current' && !stillRight) await markOutOfDate(modelId);
   }, [state, storage, putBackDecision, markOutOfDate]);
 
   const saveComparisons = useCallback(async (layer: string, comparisons: ComparisonMap, seen?: ItemOrder): Promise<void> => {
@@ -543,10 +555,21 @@ export function useAHP(userId: string): UseAHPReturn {
     [structure, storedResponses],
   );
 
+  const shownResults = useShownResults(state);
+
+  // v0.23.4 (R8): a present member's answers that name no item, said to that member and to the owner.
+  const isOwner = state.collaborators.some((c) => c.userId === userId && c.role === 'owner');
+  const affected = structure !== null && state.collaborators.some(({ userId: member }) => {
+    const answers = isOwner || member === userId ? storedResponses[member] : undefined;
+    return answers !== undefined && namesNoItem(answers, structure);
+  });
+
   return {
     ...state,
     responses,
     storedResponses,
+    ...shownResults,
+    affected,
     createModel,
     loadModel,
     updateModel,

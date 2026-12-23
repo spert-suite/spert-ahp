@@ -4,7 +4,7 @@
 
 /** v0.23.4, R1 and R2: which items a response's positions mean, and what a save and a list change make of them. */
 import { describe, expect, it } from 'vitest';
-import { allInListOrder, inListOrder, isOrder, orderOf, orderUsed, sameOrder, withAnswers, withOrderBefore, type Lists } from '../answerOrder';
+import { allInListOrder, inFileOrder, inListOrder, isOrder, namesNoItem, orderOf, orderUsed, sameOrder, withAnswers, withOrderBefore, type Lists } from '../answerOrder';
 import { createResponseDoc } from '../models/AHPModel';
 import type { ComparisonMap, ItemOrder, ResponseDoc } from '../../types/ahp';
 
@@ -132,5 +132,73 @@ describe('a change of the list', () => {
     const before = orderOf(list('CD', 'ab'));
     expect(sameOrder(before, orderOf({ ...list('CD', 'ab'), criteria: [{ id: 'C', label: 'New', description: '' }, { id: 'D', label: 'D', description: '' }] }))).toBe(true);
     for (const now of [list('CDE', 'ab'), list('C', 'ab'), list('DC', 'ab'), list('CD', 'ba')]) expect(sameOrder(before, orderOf(now))).toBe(false);
+  });
+});
+
+/** Reads a file back as the import does: its positions mean its own list. */
+const copyOf = (r: ResponseDoc, l: Lists): ResponseDoc => ({ ...inFileOrder(r, l), itemOrder: orderOf(l) });
+
+describe('answers that name no item', () => {
+  it.each<[string, ResponseDoc, Lists, boolean]>([
+    ['every position in the list, and no order', answers(RBG, { R: RBG }), list('RBG', 'abc'), false],
+    ['a factor position past the end of the list', answers(RBG), list('RB', 'abc'), true],
+    ['an alternative position past it', answers({}, { R: RBG }), list('R', 'ab'), true],
+    ['answers under a factor the list does not have', answers({}, { X: { '0,1': 2 } }), list('R', 'ab'), true],
+    ['no answer under such a factor', answers({}, { X: {} }), list('R', 'ab'), false],
+    ['an item has gone from the list, and the order has it', answers(RBG, { R: RBG }, { itemOrder: order('RBG', 'abc') }), list('B', 'a'), false],
+    ['the same by the order a list change gave', answers(RBG, { R: RBG }, { orderBefore: order('RBG', 'abc') }), list('B', 'a'), false],
+    ['a position past the end of the order, in the list', answers(RBG, {}, { orderBefore: order('RB', '') }), list('RBG', ''), true],
+    ['answers under a factor the list has and the order does not', answers({}, { G: { '0,1': 2 } }, { itemOrder: order('RB', 'ab') }), list('RBG', 'ab'), true],
+    ['nothing at all', answers({}), list('', ''), false],
+  ])('%s', (_what, r, l, want) => {
+    expect(namesNoItem(r, l)).toBe(want);
+    expect(namesNoItem(copyOf(r, l), l)).toBe(want);
+  });
+
+  it('a file of answers that all name an item holds what the page shows, and nothing else', () => {
+    const r = answers(RBG, { R: RBG, B: { '0,1': 2 } }, { itemOrder: order('RBG', 'abc') });
+    for (const l of [list('RBG', 'abc'), list('GR', 'cb'), list('YRB', 'a')]) expect(inFileOrder(r, l)).toEqual(inListOrder(r, l));
+  });
+
+  it.each<[string, string, string, ComparisonMap, ComparisonMap]>([
+    ['the order is shorter than the list', 'RB', 'RBGY', { '0,1': 9, '0,2': 5 }, { '0,1': 9, '0,4': 5 }],
+    ['the order is longer than the list', 'RBG', 'BG', { '1,2': 9, '1,3': 5 }, { '0,1': 9, '0,2': 5 }],
+    ['the order is as long as the list', 'RBG', 'GBR', { '0,1': 9, '0,4': 5 }, { '1,2': 1 / 9, '2,4': 5 }],
+    ['one of the two has left the list, the other names nothing', 'RBG', 'BG', { '0,3': 5 }, { '2,3': 5 }],
+    ['neither names anything', 'RB', 'RBG', { '2,3': 5 }, { '3,4': 5 }],
+    ['the item at place 0, seen from the end', 'RB', 'BGR', { '0,2': 5 }, { '2,3': 5 }],
+  ])('in a file they stand past the end of its list: %s', (_what, own, now, stored, want) => {
+    expect(inFileOrder(answers(stored, {}, { itemOrder: order(own, '') }), list(now, '')).criteriaMatrix).toEqual(want);
+    expect(inFileOrder(answers({}, { C: stored }, { orderBefore: order('C', own) }), list('C', now)).alternativeMatrices).toEqual({ C: want });
+  });
+
+  it('two that would stand in one place: one of them is enough to tell', () => {
+    const r = answers({ '0,3': 5, '3,4': 6, '1,3': 7 }, {}, { itemOrder: order('RBG', '') });
+    expect(inFileOrder(r, list('G', '')).criteriaMatrix).toEqual({ '1,2': 7 });
+    expect(namesNoItem(copyOf(r, list('G', '')), list('G', ''))).toBe(true);
+  });
+
+  it('under a factor: its own id, when the list does not have it; past the end of the list as well as shown, when it has', () => {
+    const r = answers({}, { X: { '0,1': 2 }, G: { '0,1': 3 }, B: { '0,1': 4, '0,2': 5 } }, { itemOrder: order('RB', 'ab') });
+    expect(inFileOrder(r, list('RG', 'ba')).alternativeMatrices).toEqual({ X: { '0,1': 2 }, G: { '0,1': 1 / 3, '2,3': 3 }, B: { '1,2': 5 } });
+  });
+
+  it('a copy says it exactly when the original does, and so does a copy of the copy, in 4,000 random responses', () => {
+    let seed = 20261222;
+    const rnd = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % n; };
+    const some = (from: string) => [...from].filter(() => rnd(3) > 0).sort(() => rnd(3) - 1).join('');
+    const map = () => Object.fromEntries(Array.from({ length: rnd(3) }, () => { const i = rnd(3); return [`${i},${i + 1 + rnd(2)}`, 1 + rnd(9)]; }));
+    const count = { said: 0, not: 0 };
+    for (let k = 0; k < 4000; k++) {
+      const orders = [{}, { itemOrder: order(some('RBGYP'), some('abcde')) }, { orderBefore: order(some('RBGYP'), some('abcde')) }][rnd(3)];
+      const r = answers(map(), Object.fromEntries([...some('RBGX')].map((f) => [f, map()])), orders);
+      const l = list(some('RBGYP'), some('abcde'));
+      const copy = copyOf(r, l);
+      expect(namesNoItem(copy, l)).toBe(namesNoItem(r, l));
+      expect(namesNoItem(copyOf(copy, l), l)).toBe(namesNoItem(r, l));
+      expect(inListOrder(copy, l)).toEqual(inListOrder(r, l));
+      count[namesNoItem(r, l) ? 'said' : 'not']++;
+    }
+    expect(Math.min(count.said, count.not)).toBeGreaterThan(300);
   });
 });

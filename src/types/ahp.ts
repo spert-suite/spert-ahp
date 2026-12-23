@@ -236,6 +236,8 @@ export interface SynthesisSummary {
   pairCoveragePercent: number;
   pairCoverageDiagnostic: PairCoverageDiagnostic;
   confidence: ConfidenceResult;
+  /** v0.23.4: the items the scores belong to, in the order of the list the run used (core/resultsOrder.ts). */
+  itemOrder?: ItemOrder;
 }
 
 export interface SynthesisIndividual {
@@ -491,11 +493,22 @@ export interface AHPActions {
   storage: StorageAdapter;
 }
 
+/**
+ * v0.23.4: the published results are shown; or withheld, because they may not match the decision any more; or still being
+ * checked, when neither they nor the reason is shown; or there are none.
+ */
+export type ResultsState = 'none' | 'shown' | 'withheld' | 'checking';
+
 export interface UseAHPReturn extends AHPState, AHPActions {
+  /** The published results by the places of `structure`, or null unless `results` is 'shown' (v0.23.4). */
+  synthesis: SynthesisBundle | null;
+  results: ResultsState;
   /** Everyone's answers by the positions of `structure`, the list on the page: what is shown and counted (v0.23.4). */
   responses: Record<string, ResponseDoc>;
   /** The same answers as stored, by the positions of their own orders (core/answerOrder.ts). */
   storedResponses: Record<string, ResponseDoc>;
+  /** v0.23.4: answers this person must be told about name no item: their own, or for the owner any member's. */
+  affected: boolean;
 }
 
 // ─── Reducer Actions ─────────────────────────────────────────

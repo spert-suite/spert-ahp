@@ -8,7 +8,7 @@ import ComparisonMatrix from './ComparisonMatrix';
 import ConsistencyBadge from './ConsistencyBadge';
 import ConsistencyAdvisor from './ConsistencyAdvisor';
 import type { useMatrix } from '../../hooks/useMatrix';
-import { selectComparisonsForTier, comparisonsWithin } from '../../core/math/matrix';
+import { pairsForTier, comparisonsWithin } from '../../core/math/matrix';
 import { MAX_ADVISOR_JUDGMENTS, exceedsComparisonLimit } from '../../core/models/constants';
 import { rankJudgments, findTransitivityViolations } from '../../core/math/consistency';
 import type {
@@ -74,7 +74,7 @@ export default function PairwiseComparisonLayer({
 }: PairwiseComparisonLayerProps) {
   const n = items.length;
   // ComparisonPanel refuses an oversized layer first; this keeps the layer safe on its own.
-  const pairs = exceedsComparisonLimit(n, tier) ? [] : selectComparisonsForTier(n, tier, 0);
+  const pairs = exceedsComparisonLimit(n, tier) ? [] : pairsForTier(n, tier, matrix.comparisons);
   const advisorSkipped = Object.keys(matrix.comparisons).length > MAX_ADVISOR_JUDGMENTS;
   const completedCount = Object.keys(matrix.comparisons).length;
   const tierComplete = completedCount >= pairs.length;

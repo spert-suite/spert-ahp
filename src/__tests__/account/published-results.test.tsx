@@ -168,17 +168,19 @@ describe('the browser: what else says that the list of decisions changed leaves 
   });
 });
 
+/** An item of `seedComparable`'s. */
+const own = (label: string) => ({ ...item(label), id: `id-${label}` });
 /** A run's results as the owner's page stores them, from one value for every pair. */
-async function resultsOf(value: number, at: number) {
+async function resultsOf(value: number, at: number, alternatives = [own('A'), own('B')]) {
   const uid = 'ben';
   const pairs: ComparisonMap = { '0,1': value };
   const { synthesisId, bundle } = await computeSynthesis({
     modelId: 'm1', model: createModelDoc('Plan', '', uid),
-    structure: { criteria: [item('Cost'), item('Risk')], alternatives: [item('A'), item('B')], structureVersion: 1 },
+    structure: { criteria: [own('Cost'), own('Risk')], alternatives, structureVersion: 1 },
     storage: {
       getCollaborators: async () => [createCollaboratorDoc(uid, 'owner', true)],
       getResponse: async () => ({
-        ...createResponseDoc(uid), lastModifiedAt: at, criteriaMatrix: pairs, alternativeMatrices: { Cost: pairs, Risk: pairs },
+        ...createResponseDoc(uid), lastModifiedAt: at, criteriaMatrix: pairs, alternativeMatrices: { 'id-Cost': pairs, 'id-Risk': pairs },
       }),
     } as unknown as StorageAdapter,
   });
@@ -231,7 +233,7 @@ describe('another member watching Results while the owner works (the account’s
   });
 
   it('a replacement with results of its own shows those', async () => {
-    const [first, second] = [await resultsOf(9, 1), await resultsOf(3, 2)];
+    const [first, second] = [await resultsOf(9, 1), await resultsOf(3, 2, [item('Boat'), item('Bike')])];
     await watching();
     await lands({ synthesis: first.stored, publishedSynthesisId: first.id });
     await lands({ synthesis: second.stored, publishedSynthesisId: second.id, alternatives: [item('Boat'), item('Bike')] });

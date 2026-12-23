@@ -89,6 +89,75 @@ export const inListOrder = (r: ResponseDoc, l: Lists): ResponseDoc => inOrder(r,
 export const allInListOrder = (responses: Responses, l: Lists): Responses =>
   Object.fromEntries(Object.entries(responses).map(([userId, r]) => [userId, inListOrder(r, l)]));
 
+/** Whether anyone's answers use this item of the list; `responses` by its positions. A factor's use includes its layer. */
+export function usesItem(responses: Responses, l: Lists, id: string): boolean {
+  const names = (m: ComparisonMap | undefined, place: number) => Object.keys(m ?? {}).some((key) => key.split(',').includes(String(place)));
+  const factor = l.criteria.findIndex((x) => x.id === id);
+  const alternative = l.alternatives.findIndex((x) => x.id === id);
+  return Object.values(responses).some((r) =>
+    factor >= 0
+      ? names(r.criteriaMatrix, factor) || some(r.alternativeMatrices[id])
+      : Object.values(r.alternativeMatrices).some((m) => names(m, alternative)),
+  );
+}
+
+/** The pairs of `m` with a position that names no item: past the end of `from`, which the answers are read with. */
+const unnamed = (m: ComparisonMap | undefined, from: readonly string[]): [number, number, number][] =>
+  Object.entries(m ?? {}).flatMap(([key, value]) => {
+    const [i, j] = key.split(',').map(Number) as [number, number];
+    return i < j && j >= from.length ? [[i, j, value]] : [];
+  });
+
+/**
+ * Whether `r` holds an answer that names no item: a position past the end of the order it is read with, or answers under
+ * a factor that order does not have (v0.23.4). An item was then removed after it was compared, or someone compared in an
+ * earlier version after the list was changed in this one. A change made and compared in this version never leaves one.
+ */
+export function namesNoItem(r: ResponseDoc, l: Lists): boolean {
+  const from = orderUsed(r, l);
+  return (
+    unnamed(r.criteriaMatrix, from.criteria).length > 0 ||
+    Object.entries(r.alternativeMatrices ?? {}).some(
+      ([factor, m]) => unnamed(m, from.alternatives).length > 0 || (some(m) && !from.criteria.includes(factor)),
+    )
+  );
+}
+
+/**
+ * Those pairs, past the end of `to`: they name no item there either, however the two lists differ in length. A known
+ * item of such a pair keeps its place; one that has left the list has none, and stands past the end too.
+ */
+function pastTheEnd(m: ComparisonMap | undefined, from: readonly string[], to: readonly string[]): ComparisonMap {
+  const out: ComparisonMap = {};
+  for (const [i, j, value] of unnamed(m, from)) {
+    const known = from[i] === undefined ? -1 : to.indexOf(from[i]);
+    const a = known >= 0 ? known : to.length + Math.max(0, i - from.length);
+    const b = Math.max(a + 1, to.length + j - from.length);
+    out[`${a},${b}`] = value;
+  }
+  return out;
+}
+
+/**
+ * A file: `r` by the positions of `l`, with no order beside it, as a reader of any version takes them. An answer that
+ * names no item still names none there, so a copy of an affected decision says what the original says (`namesNoItem`).
+ */
+export function inFileOrder(r: ResponseDoc, l: Lists): ResponseDoc {
+  const shown = inListOrder(r, l);
+  if (!namesNoItem(r, l)) return shown;
+  const from = orderUsed(r, l);
+  const to = orderOf(l);
+  const criteriaMatrix = { ...shown.criteriaMatrix, ...pastTheEnd(r.criteriaMatrix, from.criteria, to.criteria) };
+  const alternativeMatrices = { ...shown.alternativeMatrices };
+  for (const [factor, m] of Object.entries(r.alternativeMatrices ?? {})) {
+    const inOwnOrder = from.criteria.includes(factor);
+    // A factor in no order names no item by its own id, unless the list has it: then its answers stand past the end too.
+    const kept = !inOwnOrder && !to.criteria.includes(factor) ? m : pastTheEnd(m, inOwnOrder ? from.alternatives : [], to.alternatives);
+    if (some(kept)) alternativeMatrices[factor] = { ...alternativeMatrices[factor], ...kept };
+  }
+  return { ...shown, criteriaMatrix, alternativeMatrices };
+}
+
 /** `first`, then the ids of `more` it does not have. */
 const then = (first: readonly string[], more: readonly string[]) => [
   ...first,

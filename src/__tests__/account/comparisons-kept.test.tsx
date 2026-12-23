@@ -100,7 +100,7 @@ describe.each(STORES)('a comparison waiting when its matrix goes away (%s)', (st
     await flush();
     expect(pageText()).toMatch(/Factor Weights1\.Cost90\.0%/);
     expect(storedMeta(store, 'm1').synthesisStatus).toBe('current');
-    expect(pageText()).not.toContain('comparisons changed');
+    expect(pageText()).not.toContain('may be out of date');
   });
 });
 

@@ -11,9 +11,9 @@ import {
 } from '../core/math/aggregation';
 import { consistencyRatio } from '../core/math/consistency';
 import { synthesize } from '../core/math/synthesis';
-import { llsmWeights, buildMatrix, comparisonsWithin } from '../core/math/matrix';
+import { llsmWeights, buildMatrix, comparisonsWithin, ConnectivityError } from '../core/math/matrix';
 import { principalEigenvector } from '../core/math/eigenvector';
-import { inListOrder } from '../core/answerOrder';
+import { inListOrder, orderOf } from '../core/answerOrder';
 import { hashObject } from './hashObject';
 import { MAX_COMPARISON_ITEMS, ERROR_CODES, exceedsComparisonLimit } from '../core/models/constants';
 import type {
@@ -28,6 +28,15 @@ import type {
   SynthesisBundle,
   VotingMember,
 } from '../types/ahp';
+
+/**
+ * William's words (v0.23.4, sentence 5). The pairs a run uses connect every item (`pairsForTier`), or it was refused for
+ * the pair no one answered. So what does not connect is one voter's own: someone who votes has not finished.
+ */
+const UNFINISHED =
+  "Synthesis can't run yet: someone who votes hasn't finished comparing. Ask everyone to open the Compare tab and fill in " +
+  'any pair marked “Not set”, under Decision Factors and under each factor. Then run the synthesis again. If someone ' +
+  "won't be comparing, turn off their Voting on the Manage tab, under Sharing.";
 
 /**
  * `aggregateIJ` for one layer, with its unanswered-pair error in plain words (v0.21.2, FRAME26 follow-up A3; William's
@@ -54,6 +63,18 @@ function aggregateLayer(
     );
   }
 }
+
+/**
+ * A run's id: what its answers, its voters and its list were. Unchanged since v0.1.0, because it is made again to tell
+ * whether results from before v0.23.4 still stand beside their own items (useShownResults).
+ */
+export const synthesisIdOf = (inputs: {
+  votingMemberIds: string[];
+  voterTimestamps: Record<string, number>;
+  isVotingSnapshot: Record<string, boolean>;
+  structureVersion: number;
+  completionTier: ModelDoc['completionTier'];
+}): Promise<string> => hashObject({ ...inputs, aggregationMethod: 'AIJ' });
 
 export interface ComputeSynthesisInputs {
   modelId: string;
@@ -262,12 +283,11 @@ export async function computeSynthesis(
     .map((m) => m.userId)
     .sort();
 
-  const synthesisId = await hashObject({
+  const synthesisId = await synthesisIdOf({
     votingMemberIds,
     voterTimestamps,
     isVotingSnapshot,
     structureVersion: structure.structureVersion,
-    aggregationMethod: 'AIJ',
     completionTier,
   });
 
@@ -292,6 +312,7 @@ export async function computeSynthesis(
     pairCoveragePercent,
     pairCoverageDiagnostic,
     confidence,
+    itemOrder: orderOf(structure),
   };
 
   const individual: SynthesisBundle['individual'] = {
@@ -319,5 +340,10 @@ function weightsFor(n: number, tier: ModelDoc['completionTier'], comps: Comparis
   if (tier === 4) {
     return principalEigenvector(buildMatrix(n, comps));
   }
-  return llsmWeights(n, comps).weights;
+  try {
+    return llsmWeights(n, comps).weights;
+  } catch (err) {
+    if (err instanceof ConnectivityError) throw new Error(UNFINISHED, { cause: err });
+    throw err;
+  }
 }

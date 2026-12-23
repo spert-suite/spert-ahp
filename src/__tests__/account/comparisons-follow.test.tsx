@@ -90,7 +90,7 @@ describe.each(STORES)('a change of the list (%s)', (store) => {
     expect(pageText()).toMatch(/1\.Red71\.1%2\.Green24\.3%3\.Blue4\.6%/);
     await go('Decision');
     await removeNamed('Red');
-    await run('Re-run Synthesis');
+    await run('Run Synthesis');
     expect(pageText()).toMatch(/1\.Green90\.0%2\.Blue10\.0%/);
     expect(storedMeta(store, 'm1').synthesisStatus).toBe('current');
   });

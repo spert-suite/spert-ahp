@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { inListOrder } from '../core/answerOrder';
+import { inFileOrder } from '../core/answerOrder';
 import { APP_VERSION } from '../core/models/constants';
 import { getExportAttribution } from '../account/attribution';
 import type {
@@ -44,7 +44,7 @@ export async function exportModel(
   for (const c of collaborators) {
     const r = await storage.getResponse(modelId, c.userId);
     // By the positions of the list this file holds, with no order beside it: a reader of any version takes them so.
-    if (r) responses[c.userId] = inListOrder(r, modelData.structure);
+    if (r) responses[c.userId] = inFileOrder(r, modelData.structure);
   }
 
   let synthesis: SynthesisBundle | null = null;

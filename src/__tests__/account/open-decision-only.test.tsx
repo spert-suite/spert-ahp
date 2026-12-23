@@ -15,7 +15,7 @@ vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authMod
 vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
 vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
 
-import { STORES, brand, completed, factorField, fake, go, mountAt, openPlan, pageText, rate, seedComparable, storedMeta, titleField, typeInto, type Comparable } from './comparable';
+import { STORES, addItem, brand, completed, factorField, fake, go, mountAt, openPlan, pageText, rate, seedComparable, storedMeta, titleField, typeInto, type Comparable } from './comparable';
 import { flush, freshPage, h1, openTile } from './harness';
 import { answerWrites, readDoc, releaseGets, seedDoc } from '../fakes/fakeFirestore';
 import { callablesModule } from '../fakes/fakeCallables';
@@ -304,7 +304,7 @@ describe('an account: what follows a save reaches only the decision that was sav
     await flush();
     await go('Results');
     expect(h1()).toBe('Other');
-    expect(body()).not.toContain('comparisons changed');
+    expect(body()).not.toContain('may be out of date');
     expect(storedMeta('account', 'm1').synthesisStatus).toBe('out_of_date');
     expect(storedMeta('account', 'm2').synthesisStatus).toBe('current');
   });
@@ -422,15 +422,25 @@ describe.each(STORES)('deleting the open decision from its tile closes it (%s)',
   });
 });
 
-describe.each(STORES)('a changed factor (%s)', (store) => {
-  it('marks current results out of date', async () => {
+describe.each(STORES)('a changed list (%s)', (store) => {
+  it('a new name leaves current results current, and the page shows it beside its score (v0.23.4)', async () => {
     await openPlan(store, PLAN);
     await runPlan();
     await go('Decision');
     await typeInto(factorField(1), 'Price');
     await flush();
-    expect(storedMeta(store, 'm1').synthesisStatus).toBe('out_of_date');
+    expect(storedMeta(store, 'm1').synthesisStatus).toBe('current');
     await go('Results');
-    expect(pageText()).toContain('comparisons changed');
+    expect(pageText()).toContain('Factor Weights1.Price');
+    expect(pageText()).not.toContain('may be out of date');
+  });
+
+  it('an added factor marks them out of date', async () => {
+    await openPlan(store, PLAN);
+    await runPlan();
+    await go('Decision');
+    await addItem('decision factor', 'Speed');
+    await flush();
+    expect(storedMeta(store, 'm1').synthesisStatus).toBe('out_of_date');
   });
 });
