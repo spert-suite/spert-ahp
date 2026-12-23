@@ -1,5 +1,13 @@
 # SPERT® AHP — Changelog
 
+## v0.23.5 (December 23, 2026)
+
+Clearer links on the About page.
+
+### Fixed
+- **Screen readers now read the guide's link on the About page clearly:** "Open PDF (Quick Reference Guide, opens in a new tab)". Before, it had a stray space and a colon in the middle.
+- **On the About page, a link's arrow (↗) no longer drops onto a line by itself** when the window is narrow.
+
 ## v0.23.4 (December 23, 2026)
 
 Comparisons stay with their own items when you remove or move one.

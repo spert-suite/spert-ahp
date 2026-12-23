@@ -71,8 +71,8 @@ interface AboutPageProps {
  * The About page (FRAME26 pass 3, contract §3 About page and §7 About; v0.21.0). The heading row, then the page,
  * `div.sf-about[data-sf=about]`, as `main`'s next child: stylesheet v4 draws all of it (a 672 px column 16 px below the
  * heading row, the type, the guide row and the Version and license block), so nothing inside carries a utility class or
- * a `dark:` one, but one: AHP has no page addresses, so What's new is a button, as the footer's Version is, and v4 draws
- * links only; its four utilities give it the links' look (Orch-FRAME-2, Q1). The sections are §7's, in its
+ * a `dark:` one. AHP has no page addresses, so What's new is a button, as the footer's Version is; stylesheet v6 gives it
+ * the links' look through `.sf-link` (§7; until v0.23.5, four utilities did). The sections are §7's, in its
  * order; the words are William's (2026-11-27): AHP's own from the pass's words file, the shared ones from §7. Bold only
  * where a list item opens with its label, around the label alone. Every ® and ™ is a `.sf-mark` holding the glyph alone.
  */
@@ -145,7 +145,7 @@ export default function AboutPage({ onNavigate }: AboutPageProps) {
                   <h3 className="sf-guide-title">{g.title}</h3>
                   <p className="sf-guide-text">{g.description}</p>
                 </div>
-                <NewTab href={`/${g.file}`} className="sf-guide-open" sr={`: ${g.title} (opens in a new tab)`}>
+                <NewTab href={`/${g.file}`} className="sf-guide-open" sr={` (${g.title}, opens in a new tab)`}>
                   Open PDF
                 </NewTab>
               </li>
@@ -175,7 +175,7 @@ export default function AboutPage({ onNavigate }: AboutPageProps) {
             <button
               type="button"
               onClick={() => onNavigate?.('Changelog')}
-              className="cursor-pointer text-[color:var(--sf-link)] underline underline-offset-2"
+              className="sf-link"
             >
               What&rsquo;s new
             </button>
