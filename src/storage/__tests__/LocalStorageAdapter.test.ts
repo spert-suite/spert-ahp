@@ -355,6 +355,19 @@ describe('LocalStorageAdapter', () => {
       expect(await adapter.getCollaborators('m1')).toEqual([]);
     });
 
+    it('v0.23.4: a list change gives the order to who has left too: their answers are stored, and count if they return', async () => {
+      const list = (...ids: string[]) => ({ criteria: ids.map((id) => ({ id, label: id, description: '' })), alternatives: [], structureVersion: ids.length });
+      await adapter.createModel('m1', createModelDoc('Test', 'Goal', 'owner'), list('a', 'b', 'c'));
+      await adapter.addCollaborator('m1', createCollaboratorDoc('alice', 'editor', true));
+      await adapter.saveComparisons('m1', 'alice', 'criteria', { '1,2': 5 });
+      // As v0.23.3 left them: no order beside the answers.
+      const { itemOrder: _own, ...asBefore } = (await adapter.getResponse('m1', 'alice'))!;
+      await adapter.createResponse('m1', asBefore);
+      await adapter.removeCollaborator('m1', 'alice');
+      await adapter.updateStructure('m1', list('b', 'c'));
+      expect(await adapter.getResponse('m1', 'alice')).toEqual({ ...asBefore, orderBefore: { criteria: ['a', 'b', 'c'], alternatives: [] } });
+    });
+
     it('removeCollaborator is a no-op for unknown users', async () => {
       const meta = createModelDoc('Test', 'Goal', 'owner');
       await adapter.createModel('m1', meta, createStructureDoc());

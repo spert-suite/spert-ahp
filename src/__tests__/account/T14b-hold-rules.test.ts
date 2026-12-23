@@ -87,6 +87,19 @@ describe('K8: what a sign-out holds, and when it asks (v0.23.2)', () => {
     expect(held.responses[UID]).toMatchObject({ criteriaMatrix: { '0,1': 5 }, orderBefore: { criteria: ['cost', 'risk'], alternatives: [] } });
   });
 
+  it('v0.23.4: an unsent comparison is held in the order it was set in, not in the list the page has by then', async () => {
+    seedAccountDecision('m1', 'Old', UID);
+    const cloud = new FirestoreAdapter(UID);
+    const bundle = openBundle('Old');
+    const [cost, risk] = ['cost', 'risk'].map((id) => ({ id, label: id, description: '' })) as [StructuredItem, StructuredItem];
+    bundle.structure = { criteria: [risk, cost], alternatives: [], structureVersion: 2 };
+    open = { modelId: 'm1', bundle };
+    fake.writes = 'hang';
+    const seen = { criteria: ['cost', 'risk'], alternatives: [] };
+    void cloud.saveComparisons('m1', UID, 'criteria', { '0,1': 5 }, seen);
+    expect(holdPlan().holds[0]!.bundle.responses[UID]).toMatchObject({ criteriaMatrix: { '0,1': 5 }, itemOrder: seen });
+  });
+
   it('K8: an unsent edit to a decision that is no longer open is held whole', async () => {
     seedAccountDecision('m1', 'First', UID);
     const cloud = new FirestoreAdapter(UID);

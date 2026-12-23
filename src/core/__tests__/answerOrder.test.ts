@@ -110,6 +110,12 @@ describe('writing: a save loses nothing', () => {
     expect(next.alternativeMatrices['gone']).toEqual({ '0,1': 2 });
   });
 
+  it('the factor compared under is in the order, though the list it was set in has it no more', () => {
+    const next = withAnswers(answers({}), list('C', 'ab'), order('C', 'ab'), 'gone', { '0,1': 5 });
+    expect(next.itemOrder!.criteria).toEqual(['C', 'gone']);
+    expect(namesNoItem(next, list('C', 'ab'))).toBe(false);
+  });
+
   it('a position past the end of the stored order is dropped, not given to the items put behind', () => {
     const next = withAnswers(answers({ '0,1': 2, '0,2': 9 }, {}, { itemOrder: order('RB', '') }), list('RB', ''), order('XY', ''), 'criteria', {});
     expect(next.itemOrder!.criteria).toEqual(['X', 'Y', 'R', 'B']);

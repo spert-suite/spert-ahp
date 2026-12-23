@@ -25,7 +25,7 @@ import { bundleForUpload, readBrowserBundle } from '../../account/upload';
 import { exportModel } from '../../storage/exportModel';
 import { buildBundleFromEnvelope } from '../../storage/importModel';
 import { createResponseDoc } from '../../core/models/AHPModel';
-import type { AHPExportEnvelope, StructureDoc } from '../../types/ahp';
+import type { AHPExportEnvelope, ResponseDoc, StructureDoc } from '../../types/ahp';
 
 vi.setConfig({ testTimeout: 30_000 });
 beforeEach(() => { freshPage(); vi.spyOn(window, 'confirm').mockReturnValue(true); });
@@ -235,6 +235,28 @@ describe('a change of the list that is refused: the page has the list and the an
     full.mockRestore();
     await asBefore('browser');
   });
+});
+
+it('a list change this browser refuses: the page has the answers as they are stored, another tab’s too', async () => {
+  const quiet = () => {};
+  process.on('unhandledRejection', quiet);
+  await openPlan('browser', PLAN);
+  const at = Object.keys(localStorage).find((k) => k.includes('/m1/responses/'))!;
+  const stored = JSON.parse(localStorage.getItem(at)!) as ResponseDoc;
+  stored.alternativeMatrices['id-Cost']!['0,2'] = 7; // Red over Green, in another tab
+  localStorage.setItem(at, JSON.stringify(stored));
+  const real = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+    if (k.includes('/structure')) throw new DOMException('full', 'QuotaExceededError');
+    real.call(this, k, v);
+  });
+  await removeNamed('Blue');
+  await flush();
+  full.mockRestore();
+  process.off('unhandledRejection', quiet);
+  await go('Compare');
+  await layer('Cost');
+  expect(shownByName()).toEqual({ 'Red>Blue': 9, 'Red>Green': 7, 'Green>Blue': 9 });
 });
 
 describe('the account: other people', () => {
