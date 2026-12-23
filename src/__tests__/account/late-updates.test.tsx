@@ -383,19 +383,25 @@ describe('R4: what an update does to an error', () => {
 
   it('a run that is refused after a change of something it does not use: it says why, and goes on saying it', async () => {
     await openPlan('account', UNFINISHED);
-    await ben(withBen({ '0,2': 5, '0,1': 3 }));
+    await ben(withBen({ '0,1': 3, '0,2': 5 }));
+    await ben(withBen({ '0,2': 5, '0,1': 3 })); // stored in another order than the page has them in
     const read = lastReadHeld();
     await run();
-    await ben({ goal: 'Ben’s', ...withBen({ '0,1': 3, '0,2': 5 }) });
+    await ben({ goal: 'Ben’s' });
     await read();
     expect(pageText()).toContain(REFUSED);
     await ben({ goal: 'Ben’s again' });
     expect(pageText()).toContain(REFUSED);
   });
 
-  it('a run whose reading fails says so', async () => {
+  it('a run whose reading fails, with part of the answers read, says so', async () => {
     await openPlan('account', PLAN);
-    vi.spyOn(FirestoreAdapter.prototype, 'getResponse').mockRejectedValueOnce(new Error('No connection'));
+    await ben(withBen({ '0,1': 3 }));
+    const read = FirestoreAdapter.prototype.getResponse;
+    vi.spyOn(FirestoreAdapter.prototype, 'getResponse').mockImplementation(async function (this: FirestoreAdapter, id, uid) {
+      if (uid === 'ben') throw new Error('No connection');
+      return read.call(this, id, uid);
+    });
     await run();
     expect(pageText()).toContain('No connection');
   });
