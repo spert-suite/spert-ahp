@@ -436,6 +436,8 @@ export function useAHP(userId: string): UseAHPReturn {
     // below discard stale results from any sign-out that occurs mid-pipeline.
     const myGen = getSynthesisGeneration();
 
+    const pressedOn = runInputs(latestRef.current);
+
     show({ type: 'SET_LOADING', payload: true });
     show({ type: 'UPDATE_MODEL', payload: { synthesisStatus: 'computing' } });
     await storage.updateModel(modelId, { synthesisStatus: 'computing' });
@@ -475,10 +477,13 @@ export function useAHP(userId: string): UseAHPReturn {
     } catch (err) {
       if (getSynthesisGeneration() !== myGen) return;
       await storage.updateModel(modelId, { synthesisStatus: 'out_of_date' });
-      show({ type: 'SET_ERROR', payload: (err as Error).message, refusedOn: runInputs(used) });
+      // The browser's storage tells no page what another tab stored, so a page that has not changed never equals that.
+      const page = runInputs(latestRef.current);
+      const refusedOn = mode === 'local' && page === pressedOn ? page : runInputs(used);
+      show({ type: 'SET_ERROR', payload: (err as Error).message, refusedOn });
       show({ type: 'UPDATE_MODEL', payload: { synthesisStatus: 'out_of_date' } });
     }
-  }, [state.modelId, state.structure, state.model, storage, dispatch]);
+  }, [state.modelId, state.structure, state.model, mode, storage, dispatch]);
 
   const closeModel = useCallback(() => {
     openingRef.current++;

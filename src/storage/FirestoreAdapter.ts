@@ -1233,19 +1233,22 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
     comparisons: ComparisonMap,
     seen?: ItemOrder,
   ): Promise<void> {
+    // Stored pair by pair, so each pair is a part of its own, whichever way round its two items stand (v0.23.6).
+    const ids = layer === 'criteria' ? seen?.criteria : seen?.alternatives;
+    const sets: Record<string, WriteIntent> = {};
+    for (const [pair, value] of Object.entries(comparisons)) {
+      const items = pair.split(',').map((n) => ids?.[Number(n)] ?? n).sort();
+      const part = `answer ${userId} ${layer} ${items.join(' ')}`;
+      // A file made by hand can hold one id twice: two pairs of one name are still two.
+      sets[part in sets ? `${part} ${pair}` : part] = (b) => {
+        const cur = b.responses[userId];
+        if (!cur) return b;
+        const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, { [pair]: value });
+        return { ...b, responses: { ...b.responses, [userId]: next } };
+      };
+    }
     return this.w(
-      {
-        kind: 'edit',
-        modelId,
-        sets: {
-          [`answers ${userId} ${layer}`]: (b) => {
-            const cur = b.responses[userId];
-            if (!cur) return b;
-            const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, comparisons);
-            return { ...b, responses: { ...b.responses, [userId]: next } };
-          },
-        },
-      },
+      { kind: 'edit', modelId, sets },
       () => super.saveComparisons(modelId, userId, layer, comparisons, seen),
     );
   }

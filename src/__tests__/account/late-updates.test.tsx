@@ -16,10 +16,11 @@ vi.mock('firebase/auth', async () => (await import('../fakes/fakeAuth')).authMod
 vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
 vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables')).callablesModule);
 
-import { addItem, factorField, fake, go, held, layer, openPlan, pageText, rate, shownByName, storedByName, storedLabels, storedMeta, titleField, typeInto, wait, type Comparable } from './comparable';
+import { addItem, byName, dragNamed, factorField, fake, go, held, layer, openPlan, pageText, rate, shownByName, signOutAsks, storedByName, storedLabels, storedMeta, titleField, typeInto, wait, type Comparable } from './comparable';
 import { flush, freshPage, h1, openTile, signOutViaDialog } from './harness';
 import { answerWrites, readDoc, releaseGets, writeElsewhere } from '../fakes/fakeFirestore';
 import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
+import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { createResponseDoc } from '../../core/models/AHPModel';
 import type { ComparisonMap } from '../../types/ahp';
 
@@ -253,6 +254,54 @@ it('a comparison that was refused, then a new name and a title that were stored:
   expect(kept.responses['ana']!.alternativeMatrices['id-Cost']).toEqual({ ...T, '0,1': 5 });
 });
 
+describe('a comparison that was refused stays held until that pair is answered again', () => {
+  /** Of "Cost" only A with B is compared. Ana’s answer for A with C is refused, since ben has made her a viewer meanwhile. */
+  const refusedPair = async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openPlan('account', { ...PLAN, as: 'editor', comparisons: { criteria: { '0,1': 3 }, factors: { Cost: { '0,1': 3 }, Risk: T } } });
+    const role = (ana: string) => ben({ members: { ben: 'owner', ana }, collaborators: [{ userId: 'ben', role: 'owner', isVoting: true }, { userId: 'ana', role: ana, isVoting: true }] });
+    await go('Compare');
+    await layer('Cost');
+    await rate(1);
+    await role('viewer');
+    await wait(PAUSE);
+    await flush();
+    await role('editor');
+    expect(shownByName()).toEqual({ 'A>B': 3 });
+  };
+  const save = async (nth: number) => { await rate(nth); await wait(PAUSE); await flush(); };
+
+  it('another pair of the same factor answered since: both are held', async () => {
+    await refusedPair();
+    await save(2);
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 3, 'Cost: B>C': 5 });
+    await signOutViaDialog('Keep them in this browser and sign out');
+    const kept = held()['m1']!;
+    expect(byName(kept.responses['ana']!, kept.structure as never)).toMatchObject({ 'Cost: A>B': 3, 'Cost: A>C': 5, 'Cost: B>C': 5 });
+  });
+
+  it('the same pair answered: nothing is left to hold', async () => {
+    await refusedPair();
+    await save(1);
+    expect(await signOutAsks()).toBeNull();
+    expect(held()).toEqual({});
+  });
+
+  it('the same pair answered, the two standing the other way round by then: nothing is left to hold', async () => {
+    await refusedPair();
+    await go('Decision');
+    await dragNamed('C', -2);
+    await flush();
+    expect(storedLabels('account', 'm1')).toBe('Cost,Risk / C,A,B');
+    await go('Compare');
+    await layer('Cost');
+    await save(0);
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: C>A': 5, 'Cost: A>B': 3 });
+    expect(await signOutAsks()).toBeNull();
+    expect(held()).toEqual({});
+  });
+});
+
 describe('R4: what an update does to an error', () => {
   const run = async () => { await go('Results'); await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Run Synthesis$|^Re-run/ })); }); await flush(); };
   const REFUSED = "Synthesis can't run yet";
@@ -381,6 +430,64 @@ describe('R4: what an update does to an error', () => {
     expect(pageText()).toContain(REFUSED);
   });
 
+  it.each<[string, Comparable, string, () => Promise<void>]>([
+    ['the list', UNFINISHED, 'Decision', () => typeInto(factorField(1), 'Price')],
+    ['the tier', { ...UNFINISHED, comparisons: { factors: UNFINISHED.comparisons!.factors } }, 'Decision', async () => { await act(async () => { fireEvent.click(screen.getByText('Quick', { exact: false }).closest('button')!); }); }],
+  ])('a run whose first save is unanswered when one changes %s: it used what it started with, so nothing is said', async (_name, plan, page, change) => {
+    await openPlan('account', plan);
+    await ben(withBen({}));
+    fake.writes = 'late';
+    await run();
+    fake.writes = 'ok';
+    await go(page);
+    await change();
+    await answer();
+    await go('Results');
+    expect(storedMeta('account', 'm1').synthesisStatus).toBe('out_of_date'); // it was refused
+    expect(pageText()).not.toContain(REFUSED);
+  });
+
+  describe('in a decision kept in the browser', () => {
+    const LACKING: Comparable = { ...PLAN, comparisons: { criteria: { '0,1': 3 }, factors: { Cost: { '0,1': 3 }, Risk: T } } };
+
+    it('open in two tabs: a refused run says why each time, until the missing comparison is made here', async () => {
+      await openPlan('browser', LACKING);
+      const at = Object.keys(localStorage).find((k) => k.includes('/m1/responses/'))!;
+      const stored = JSON.parse(localStorage.getItem(at)!) as { alternativeMatrices: Record<string, ComparisonMap> };
+      stored.alternativeMatrices['id-Risk']!['0,1'] = 9; // in the other tab, which tells this one nothing
+      localStorage.setItem(at, JSON.stringify(stored));
+      for (let i = 0; i < 2; i++) {
+        await run();
+        expect(pageText()).toContain(REFUSED);
+      }
+      await go('Compare');
+      await layer('Cost');
+      await rate(1);
+      await wait(PAUSE);
+      await go('Results');
+      expect(pageText()).not.toContain(REFUSED);
+    });
+
+    it('one’s own change while its status is being saved ends it', async () => {
+      await openPlan('browser', LACKING);
+      let letOn!: () => void;
+      const until = new Promise<void>((r) => { letOn = r; });
+      const update = LocalStorageAdapter.prototype.updateModel;
+      vi.spyOn(LocalStorageAdapter.prototype, 'updateModel').mockImplementation(async function (this: LocalStorageAdapter, id, meta) {
+        if (meta.synthesisStatus === 'out_of_date') await until;
+        return update.call(this, id, meta);
+      });
+      await run();
+      await go('Decision');
+      await typeInto(factorField(1), 'Price');
+      await act(async () => letOn());
+      await flush();
+      await go('Results');
+      expect(storedMeta('browser', 'm1').synthesisStatus).toBe('out_of_date');
+      expect(pageText()).not.toContain(REFUSED);
+    });
+  });
+
   it('a run that is refused after a change of something it does not use: it says why, and goes on saying it', async () => {
     await openPlan('account', UNFINISHED);
     await ben(withBen({ '0,1': 3, '0,2': 5 }));
@@ -439,7 +546,7 @@ describe('R4: what an update does to an error', () => {
     expect(pageText()).not.toContain('Save failed.');
   });
 
-  it('“Save failed”: a title that was not sent, since the session changed, does not end it', async () => {
+  it.each([['a title', 'updateModel', titleField], ['a list', 'updateStructure', () => factorField(1)]] as const)('“Save failed”: %s that was not sent, since the session changed, does not end it', async (_what, method, field) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await openPlan('account', PLAN);
     await go('Compare');
@@ -450,8 +557,8 @@ describe('R4: what an update does to an error', () => {
     await flush();
     fake.writes = 'ok';
     await go('Decision');
-    vi.spyOn(FirestoreAdapter.prototype, 'updateModel').mockRejectedValueOnce(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
-    await typeInto(titleField(), 'Plan 2');
+    vi.spyOn(FirestoreAdapter.prototype, method).mockRejectedValueOnce(Object.assign(new Error('Signed-in user changed'), { code: 'spert/wrong-user' }));
+    await typeInto(field(), 'Plan 2');
     await flush();
     await go('Results');
     expect(pageText()).toContain('Save failed.');

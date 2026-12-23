@@ -256,6 +256,22 @@ describe('R3: what is held of an edit that failed, and of a later one that was a
     expect(cell('f1')).toBe(other);
   });
 
+  it('of two pairs that failed in one save, the one saved since goes, whichever way round it stands', async () => {
+    const save = (m: Record<string, number>, alternatives: string[]) => cloud.saveComparisons('m1', 'ana', 'f0', m, { criteria: ['f0', 'f1'], alternatives });
+    await refused(() => save({ '0,1': 9, '0,2': 9 }, ['a', 'b', 'c']));
+    await save({ '1,2': 5 }, ['c', 'b', 'a']); // b over a
+    await cloud.updateModel('m1', { goal: 'Mine' });
+    expect(held()?.responses['ana']!.alternativeMatrices['f0']).toEqual({ ...T, '0,2': 9 });
+  });
+
+  it('a file made by hand can hold one id twice: each pair is held', async () => {
+    const save = (m: Record<string, number>) => cloud.saveComparisons('m1', 'ana', 'f0', m, { criteria: ['f0', 'f1'], alternatives: ['a', 'b', 'b'] });
+    page = { ...page, structure: { ...page.structure, alternatives: ['a', 'b', 'b'].map((x) => item(x)) } };
+    writeElsewhere(PATH, { ...page.structure });
+    await refused(() => save({ '0,1': 9, '0,2': 7 }));
+    expect(held()?.responses['ana']!.alternativeMatrices['f0']).toMatchObject({ '0,1': 9, '0,2': 7 });
+  });
+
   it('a whole response (nothing in the app saves one in an account) is a part of its own: a comparison takes nothing from it', async () => {
     await refused(() => cloud.updateResponse('m1', 'ana', { status: 'submitted' }));
     await answers(5, 'f0')();
