@@ -36,6 +36,7 @@ vi.mock('firebase/firestore', () => ({
   doc: (db: unknown, col: string, id: string) => ({ db, col, id }),
   collection: (db: unknown, col: string) => ({ db, col }),
   getDoc: vi.fn(async () => ({ exists: () => snapExists, data: () => snapData })),
+  getDocFromCache: vi.fn(async () => ({ exists: () => snapExists, data: () => snapData })),
   getDocs: vi.fn(async () => {
     const docs = [{ id: 'm1', data: () => ({ order: 0 }) }, { id: 'm2', data: () => ({ order: 1 }) }];
     return { docs, empty: false, size: docs.length, forEach: (f: (d: unknown) => void) => docs.forEach(f) };

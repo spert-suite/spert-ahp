@@ -28,6 +28,12 @@ interface SharingSectionProps {
   onLeft?: (name: string) => void;
 }
 
+/**
+ * An error alone does not mean that the decision failed to load: a refused run and a failed save set it too (v0.23.4).
+ * With no people known, it does. A refused run sends the owner to this section, for the Voting switches.
+ */
+const loadFailed = (ahpState: UseAHPReturn) => ahpState.error !== null && ahpState.collaborators.length === 0;
+
 export default function SharingSection({ ahpState, onLeft }: SharingSectionProps) {
   const { user } = useAuth();
   const { mode } = useStorage();
@@ -97,7 +103,7 @@ export default function SharingSection({ ahpState, onLeft }: SharingSectionProps
   // section renders null silently — the user can't tell whether they
   // lack permission or whether the load broke.
   type OwnerStatus = 'loading' | 'owner' | 'not-owner' | 'error';
-  const ownerStatus: OwnerStatus = ahpState.error
+  const ownerStatus: OwnerStatus = loadFailed(ahpState)
     ? 'error'
     : ahpState.loading
       ? 'loading'

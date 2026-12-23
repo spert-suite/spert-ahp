@@ -3,6 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { CURRENT_SCHEMA_VERSION, ERROR_CODES } from '../core/models/constants';
+import { orderOf, withAnswers, withOrderBefore } from '../core/answerOrder';
 import { getOrCreateWorkspaceId } from '../hooks/useSession';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import { markTouched } from '../account/records';
@@ -14,6 +15,7 @@ import type {
   ResponseDoc,
   ModelIndexEntry,
   ComparisonMap,
+  ItemOrder,
   SynthesisBundle,
   AHPExportBundle,
   PendingInvite,
@@ -268,6 +270,13 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   async updateStructure(modelId: string, structureDoc: StructureDoc): Promise<void> {
     markTouched(modelId);
+    // v0.23.4: one step, with nothing awaited, so no save comes between. The orders first, then the list: if the list is
+    // refused (the storage is full), an order that says what the list still is changes nothing.
+    const before = getJSON<StructureDoc>(key('models', modelId, 'structure'));
+    if (before) {
+      const { responses, given } = withOrderBefore(this._storedResponses(modelId), before);
+      for (const userId of given) setJSON(key('models', modelId, 'responses', userId), responses[userId]);
+    }
     setJSON(key('models', modelId, 'structure'), structureDoc);
   }
 
@@ -367,46 +376,22 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   // ─── Comparisons ───────────────────────────────────────────────
 
-  async saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap): Promise<void> {
+  async saveComparisons(
+    modelId: string,
+    userId: string,
+    layer: string,
+    comparisons: ComparisonMap,
+    seen?: ItemOrder,
+  ): Promise<void> {
     validateUpperTriangle(comparisons);
     markTouched(modelId);
 
     const response = getJSON<ResponseDoc>(key('models', modelId, 'responses', userId));
     if (!response) throw new Error(`Response for ${userId} not found`);
 
-    if (layer === 'criteria') {
-      response.criteriaMatrix = { ...response.criteriaMatrix, ...comparisons };
-    } else {
-      if (!response.alternativeMatrices) response.alternativeMatrices = {};
-      response.alternativeMatrices[layer] = {
-        ...(response.alternativeMatrices[layer] ?? {}),
-        ...comparisons,
-      };
-    }
-
-    response.lastModifiedAt = Date.now();
-    setJSON(key('models', modelId, 'responses', userId), response);
-  }
-
-  async getComparisons(modelId: string, userId: string, layer: string): Promise<ComparisonMap> {
-    const response = getJSON<ResponseDoc>(key('models', modelId, 'responses', userId));
-    if (!response) return {};
-
-    let comparisons: ComparisonMap;
-    if (layer === 'criteria') {
-      comparisons = response.criteriaMatrix ?? {};
-    } else {
-      comparisons = response.alternativeMatrices?.[layer] ?? {};
-    }
-
-    const result: ComparisonMap = {};
-    for (const [ck, value] of Object.entries(comparisons)) {
-      const [i, j] = ck.split(',').map(Number) as [number, number];
-      if (i < j) {
-        result[ck] = value;
-      }
-    }
-    return result;
+    const list = getJSON<StructureDoc>(key('models', modelId, 'structure')) ?? { criteria: [], alternatives: [] };
+    const next = withAnswers(response, list, seen ?? orderOf(list), layer, comparisons);
+    setJSON(key('models', modelId, 'responses', userId), { ...next, lastModifiedAt: Date.now() });
   }
 
   // ─── Synthesis ──────────────────────────────────────────────────
@@ -461,15 +446,14 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   // ─── Internal helpers ──────────────────────────────────────────
 
+  /** Everyone's, people who are no longer members included. */
+  private _storedResponses(modelId: string): Record<string, ResponseDoc> {
+    const people = getJSON<string[]>(key('models', modelId, 'responseList')) ?? [];
+    const stored = people.map((userId) => [userId, getJSON<ResponseDoc>(key('models', modelId, 'responses', userId))] as const);
+    return Object.fromEntries(stored.flatMap(([userId, r]) => (r ? [[userId, r]] : [])));
+  }
+
   private _hasAnyResponses(modelId: string): boolean {
-    const listKey = key('models', modelId, 'responseList');
-    const list = getJSON<string[]>(listKey) ?? [];
-    for (const userId of list) {
-      const response = getJSON<ResponseDoc>(key('models', modelId, 'responses', userId));
-      if (response && Object.keys(response.criteriaMatrix ?? {}).length > 0) {
-        return true;
-      }
-    }
-    return false;
+    return Object.values(this._storedResponses(modelId)).some((r) => Object.keys(r.criteriaMatrix ?? {}).length > 0);
   }
 }

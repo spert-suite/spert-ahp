@@ -26,9 +26,9 @@ const MODEL = { completionTier: 4 } as unknown as ModelDoc; // Complete: every p
 function storageWith(criteria: ComparisonMap, alternatives: Record<string, ComparisonMap>): StorageAdapter {
   return {
     getCollaborators: async () => [{ userId: 'me', role: 'owner', isVoting: true }],
-    getResponse: async () => ({ userId: 'me', status: 'in_progress', lastModifiedAt: 1 }),
-    getComparisons: async (_m: string, _u: string, layer: string) =>
-      layer === 'criteria' ? criteria : (alternatives[layer] ?? {}),
+    getResponse: async () => ({
+      userId: 'me', status: 'in_progress', lastModifiedAt: 1, criteriaMatrix: criteria, alternativeMatrices: alternatives,
+    }),
   } as unknown as StorageAdapter;
 }
 

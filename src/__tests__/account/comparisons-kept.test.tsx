@@ -100,7 +100,7 @@ describe.each(STORES)('a comparison waiting when its matrix goes away (%s)', (st
     await flush();
     expect(pageText()).toMatch(/Factor Weights1\.Cost90\.0%/);
     expect(storedMeta(store, 'm1').synthesisStatus).toBe('current');
-    expect(pageText()).not.toContain('comparisons changed');
+    expect(pageText()).not.toContain('may be out of date');
   });
 });
 
@@ -239,7 +239,7 @@ describe('the account: comparison saves of one decision that start together go o
 
   it('four started together, two of them in one factor, are all kept, beside what was stored', async () => {
     const a = cloud();
-    await seedComparable('account', { ...PLAN, comparisons: { criteria: { '0,2': 2 }, factors: { Cost: { '1,2': 2 } } } });
+    await seedComparable('account', { ...PLAN, factors: ['Cost', 'Risk', 'Time'], alternatives: ['A', 'B', 'C'], comparisons: { criteria: { '0,2': 2 }, factors: { Cost: { '1,2': 2 } } } });
     fake.log = [];
     await Promise.all([a.saveComparisons('m1', 'ana', 'criteria', { '0,1': 5 }), a.saveComparisons('m1', 'ana', 'id-Cost', { '0,1': 3 }), a.saveComparisons('m1', 'ana', 'id-Cost', { '0,2': 4 }), a.saveComparisons('m1', 'ana', 'id-Risk', { '0,1': 7 })]);
     expect(stored('account', 'm1')).toEqual({ criteria: { '0,1': 5, '0,2': 2 }, factors: { Cost: { '0,1': 3, '0,2': 4, '1,2': 2 }, Risk: { '0,1': 7 } } });

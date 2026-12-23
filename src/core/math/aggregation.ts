@@ -8,7 +8,7 @@ import {
   SYNTHESIS_CONFIDENCE,
   ERROR_CODES,
 } from '../models/constants';
-import { selectComparisonsForTier } from './matrix';
+import { pairsForTier } from './matrix';
 import type {
   ComparisonMap,
   CompletionTier,
@@ -46,7 +46,9 @@ export function aggregateIJ(
 
   const weights = normalizeWeights(voterData.map((d) => d.userId), voterWeights);
 
-  const requiredPairs = selectComparisonsForTier(n, completionTier, 0);
+  // Every pair a voter answered counts; one that none did is needed only while those are too few, or leave an item out.
+  const answered: ComparisonMap = Object.assign({}, ...voterData.map((v) => v.comparisons));
+  const requiredPairs = pairsForTier(n, completionTier, answered);
   const requiredKeys = requiredPairs.map(([i, j]) => `${i},${j}`);
 
   const consensusComparisons: ComparisonMap = {};

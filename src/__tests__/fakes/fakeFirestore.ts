@@ -44,6 +44,11 @@ export interface FakeState {
   events: string[];
   /** Hold every server list read until the instance ends (it then rejects `aborted`), design review -07. */
   holdListReads: boolean;
+  /**
+   * v0.23.4: what `getDocFromCache` finds, when that is not what the server holds: another copy of the document (someone
+   * else's write has not reached this tab yet), or null for none.
+   */
+  cached: Data | null | undefined;
 }
 
 export const fake: FakeState = {
@@ -57,6 +62,7 @@ export const fake: FakeState = {
   holdUsersReads: false,
   events: [],
   holdListReads: false,
+  cached: undefined,
 };
 
 let heldUserReads: (() => void)[] = [];
@@ -163,6 +169,7 @@ export function resetFake(): void {
   fake.holdUsersReads = false;
   fake.events = [];
   fake.holdListReads = false;
+  fake.cached = undefined;
   heldUserReads = [];
   current = newDb();
   inFlight.clear();
@@ -255,6 +262,10 @@ function canWrite(ref: DocRef, existing: Data | undefined, next: Data | null): b
 // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function applyUpdate(base: Data, patch: Data): Data {
+  // As the SDK: a field and one inside it can't both be named in one update.
+  const names = Object.keys(patch);
+  const twice = names.find((k) => names.some((other) => k.startsWith(`${other}.`)));
+  if (twice) throw Object.assign(new Error(`Field '${twice}' is specified multiple times`), { code: 'invalid-argument' });
   const out = structuredClone(base);
   for (const [k, v] of Object.entries(patch)) {
     const parts = k.split('.');
@@ -395,6 +406,14 @@ export const firestoreModule = {
     const existing = fake.docs.get(ref.path);
     if (!canGet(ref, existing)) throw denied();
     return snap(ref, existing);
+  },
+  /** The document as this tab has it: at once, offline too. Refused where the person may not read it, as if not there. */
+  async getDocFromCache(ref: DocRef) {
+    live(ref.db);
+    fake.events.push(`cache ${ref.path}#${(ref.db ?? current).n}`);
+    const existing = fake.docs.get(ref.path);
+    if (fake.cached === null || !canGet(ref, existing)) throw unavailable();
+    return snap(ref, fake.cached ?? existing);
   },
   async getDocFromServer(ref: DocRef) {
     return firestoreModule.getDoc(ref);

@@ -70,11 +70,7 @@ describe('useAHP', () => {
     });
 
     // Verify through storage
-    const comp = await result.current.storage.getComparisons(
-      result.current.modelId!,
-      'test-user',
-      'criteria',
-    );
+    const comp = (await result.current.storage.getResponse(result.current.modelId!, 'test-user'))!.criteriaMatrix;
     expect(comp['0,1']).toBe(3);
   });
 
@@ -159,7 +155,7 @@ describe('useAHP', () => {
     await act(async () => {
       await student.current.saveComparisons('criteria', { '0,1': 4 });
     });
-    const result = await student.current.storage.getComparisons(modelId!, 'student-user', 'criteria');
+    const result = (await student.current.storage.getResponse(modelId!, 'student-user'))!.criteriaMatrix;
     expect(result['0,1']).toBe(4);
   });
 

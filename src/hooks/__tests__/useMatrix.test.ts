@@ -2,6 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
+import { useLayoutEffect } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useMatrix } from '../useMatrix';
@@ -22,6 +23,46 @@ describe('useMatrix', () => {
     // Clear registry after each test — prevents callbacks registered by one test's
     // hook instance from affecting the next test.
     clearSignOutCleanupRegistry();
+  });
+
+  // v0.23.4: a click works from the answers as they are at that moment, not as they were last drawn.
+  describe('a click in the same step as other changes', () => {
+    type Matrix = ReturnType<typeof useMatrix>;
+    const start = (click: (m: Matrix) => void) => {
+      const onSave = vi.fn();
+      // The click comes as soon as the page is drawn with what has just arrived ('0,2').
+      const hook = renderHook(({ stored }: { stored: ComparisonMap }) => {
+        const matrix = useMatrix({ n: 3, tier: 4, layer: 'criteria', initialComparisons: stored, onSave });
+        const arrived = '0,2' in stored;
+        useLayoutEffect(() => { if (arrived) click(matrix); }, [arrived]); // eslint-disable-line react-hooks/exhaustive-deps
+        return matrix;
+      }, { initialProps: { stored: { '0,1': 2 } as ComparisonMap } });
+      return { ...hook, onSave };
+    };
+
+    it.each<[string, (m: Matrix) => void, ComparisonMap]>([
+      ['a comparison set', (m) => m.setComparison(1, 2, 5), { '0,1': 2, '0,2': 7, '1,2': 5 }],
+      ['a comparison taken away', (m) => m.removeComparison(0, 1), { '0,2': 7 }],
+      ['two set', (m) => { m.setComparison(1, 2, 5); m.setComparison(0, 1, 9); }, { '0,1': 9, '0,2': 7, '1,2': 5 }],
+      ['one set and taken away again', (m) => { m.setComparison(1, 2, 5); m.removeComparison(1, 2); }, { '0,1': 2, '0,2': 7 }],
+    ])('%s keeps what had just arrived', (_what, click, want) => {
+      vi.useFakeTimers();
+      const { result, rerender, onSave } = start(click);
+      rerender({ stored: { '0,1': 2, '0,2': 7 } });
+      expect(result.current.comparisons).toEqual(want);
+      act(() => { vi.advanceTimersByTime(1500); });
+      expect(onSave.mock.calls).toEqual([['criteria', want]]);
+    });
+
+    it.each<[string, (m: Matrix) => void, ComparisonMap]>([
+      ['set', (m) => m.setComparison(1, 2, 5), { '0,1': 2, '1,2': 5 }],
+      ['taken away', (m) => m.removeComparison(0, 1), {}],
+    ])('one %s as the matrix goes away is saved', (_what, click, want) => {
+      const onSave = vi.fn();
+      const { result, unmount } = renderHook(() => useMatrix({ n: 3, tier: 4, layer: 'criteria', initialComparisons: { '0,1': 2 }, onSave }));
+      act(() => { click(result.current); unmount(); });
+      expect(onSave.mock.calls).toEqual([['criteria', want]]);
+    });
   });
 
   it('setComparison triggers weight recomputation', () => {

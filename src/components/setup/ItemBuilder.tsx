@@ -88,10 +88,11 @@ interface ItemBuilderProps {
   items: StructuredItem[];
   onChange: (items: StructuredItem[]) => void;
   itemLabel: string;
-  hasComparisons: boolean;
+  /** What to ask before an item is removed, or null when no one's comparisons use it (v0.23.4). Nothing else asks. */
+  removalQuestion: (item: StructuredItem) => string | null;
 }
 
-export default function ItemBuilder({ items, onChange, itemLabel, hasComparisons }: ItemBuilderProps) {
+export default function ItemBuilder({ items, onChange, itemLabel, removalQuestion }: ItemBuilderProps) {
   const [newLabel, setNewLabel] = useState('');
 
   const sensors = useSensors(
@@ -103,19 +104,14 @@ export default function ItemBuilder({ items, onChange, itemLabel, hasComparisons
     const label = newLabel.trim();
     if (!label) return;
 
-    if (hasComparisons) {
-      if (!window.confirm('Adding an item will clear existing comparisons. Continue?')) return;
-    }
-
     const id = `${itemLabel.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     onChange([...items, { id, label, description: '' }]);
     setNewLabel('');
   };
 
   const removeItem = (index: number) => {
-    if (hasComparisons) {
-      if (!window.confirm('Removing an item will clear existing comparisons. Continue?')) return;
-    }
+    const question = removalQuestion(items[index]!);
+    if (question !== null && !window.confirm(question)) return;
     onChange(items.filter((_, i) => i !== index));
   };
 

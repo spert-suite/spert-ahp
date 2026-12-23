@@ -15,6 +15,7 @@ import {
   MAX_ENVELOPE_BYTES,
   type AHPConflictMap,
 } from '../import-utils';
+import { buildBundleFromEnvelope } from '../importModel';
 import { LocalStorageAdapter } from '../LocalStorageAdapter';
 import type {
   AHPExportEnvelope,
@@ -418,5 +419,38 @@ describe('applyImportMerge', () => {
     expect(result.ok).toBe(true);
     expect(result.skippedCount).toBe(2);
     expect(result.autoLoadModelId).toBeNull();
+  });
+});
+
+// ─── The order the answers are in (v0.23.4) ───────────────────────────
+describe('an imported response', () => {
+  const list: StructureDoc = {
+    criteria: ['c1', 'c2'].map((id) => ({ id, label: id, description: '' })),
+    alternatives: ['a1', 'a2'].map((id) => ({ id, label: id, description: '' })),
+    structureVersion: 4,
+  };
+  const imported = (answers: object) =>
+    buildBundleFromEnvelope(envelope({ structure: list, responses: { alice: { ...envelope().responses['alice']!, ...answers } } }), 'me').responses['me']!;
+
+  it('has the order of its own file’s list beside it', () => {
+    expect(imported({ alternativeMatrices: { c1: { '0,1': 3 } } }).itemOrder).toEqual({ criteria: ['c1', 'c2'], alternatives: ['a1', 'a2'] });
+  });
+
+  it('without answers has none, whatever its file says', () => {
+    const order = { criteria: ['x'], alternatives: [] };
+    const r = imported({ alternativeMatrices: { c1: {} }, itemOrder: order, orderBefore: order });
+    expect(r).not.toHaveProperty('itemOrder');
+    expect(r).not.toHaveProperty('orderBefore');
+  });
+
+  it('with answers takes no order the file has beside them: its positions mean the file’s list', () => {
+    const order = { criteria: ['c2', 'c1'], alternatives: [] };
+    const r = imported({ criteriaMatrix: { '0,1': 3 }, itemOrder: order, orderBefore: order });
+    expect(r.itemOrder).toEqual({ criteria: ['c1', 'c2'], alternatives: ['a1', 'a2'] });
+    expect(r).not.toHaveProperty('orderBefore');
+  });
+
+  it('keeps what a file of a decision that lost an item under its answers has past the end of the list', () => {
+    expect(imported({ criteriaMatrix: { '0,1': 3, '1,2': 5 } }).criteriaMatrix).toEqual({ '0,1': 3, '1,2': 5 });
   });
 });

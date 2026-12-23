@@ -4,6 +4,7 @@
 
 import { useState, useCallback } from 'react';
 import { MAX_COMPARISON_ITEMS, exceedsComparisonLimit } from '../../core/models/constants';
+import { orderOf } from '../../core/answerOrder';
 import PairwiseComparisonLayer from './PairwiseComparisonLayer';
 import { useMatrix } from '../../hooks/useMatrix';
 import type {
@@ -13,14 +14,65 @@ import type {
   StructuredItem,
 } from '../../types/ahp';
 
-interface AlternativeLayerProps {
-  criterionId: string;
-  criterionLabel: string;
-  alternativeItems: StructuredItem[];
+interface LayerProps {
   tier: CompletionTier;
   ahpState: UseAHPReturn;
   userId: string;
   isOwner: boolean;
+}
+
+/**
+ * The key of a list's matrices. While the list only gets new items at its end, every position means what it meant, so the
+ * matrix stays, with what waits in it, its rows and the focus. Any other change of the list is a new key: a new matrix.
+ */
+function useListKey(items: StructuredItem[]): number {
+  const ids = items.map((x) => x.id);
+  const [shown, setShown] = useState({ ids, key: 0 });
+  const stays = shown.ids.every((id, i) => id === ids[i]);
+  if (stays && shown.ids.length === ids.length) return shown.key;
+  const next = { ids, key: stays ? shown.key : shown.key + 1 };
+  setShown(next); // while rendering, as React has it: this render starts again, and nothing of it is drawn
+  return next.key;
+}
+
+/**
+ * One layer's matrix. What waits in it is saved in the order it was showing (v0.23.4): when its key changes, the matrix
+ * that goes away saves with the `onSave` of its own last render.
+ */
+function useLayerMatrix(layer: string, items: StructuredItem[], stored: ComparisonMap | undefined, tier: CompletionTier, ahpState: UseAHPReturn) {
+  const onSave = useCallback(
+    (changed: string, comparisons: ComparisonMap) => {
+      ahpState.saveComparisons(changed, comparisons, orderOf(ahpState.structure!));
+    },
+    [ahpState],
+  );
+  return useMatrix({ n: items.length, tier, layer, initialComparisons: stored ?? {}, onSave });
+}
+
+interface FactorLayerProps extends LayerProps {
+  criteriaItems: StructuredItem[];
+  /** False under a chosen factor: the matrix stays, with a comparison that may be waiting in it, and shows nothing. */
+  shown: boolean;
+}
+
+function FactorLayer({ criteriaItems, shown, tier, ahpState, userId, isOwner }: FactorLayerProps) {
+  const matrix = useLayerMatrix('criteria', criteriaItems, ahpState.responses?.[userId]?.criteriaMatrix, tier, ahpState);
+  if (!shown) return null;
+
+  const banner = (
+    <div className="border-l-4 border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/40 px-3 py-2 text-sm text-slate-700 dark:text-slate-300">
+      Ranking decision factors — how important is each for:{' '}
+      <span className="font-medium">{ahpState.model?.goal ?? '(goal)'}</span>
+    </div>
+  );
+
+  return <PairwiseComparisonLayer items={criteriaItems} tier={tier} matrix={matrix} banner={banner} isOwner={isOwner} />;
+}
+
+interface AlternativeLayerProps extends LayerProps {
+  criterionId: string;
+  criterionLabel: string;
+  alternativeItems: StructuredItem[];
 }
 
 function AlternativeLayer({
@@ -32,22 +84,8 @@ function AlternativeLayer({
   userId,
   isOwner,
 }: AlternativeLayerProps) {
-  const initialComp = ahpState.responses?.[userId]?.alternativeMatrices?.[criterionId] ?? {};
-
-  const onSave = useCallback(
-    (layer: string, comparisons: ComparisonMap) => {
-      ahpState.saveComparisons(layer, comparisons);
-    },
-    [ahpState],
-  );
-
-  const matrix = useMatrix({
-    n: alternativeItems.length,
-    tier,
-    layer: criterionId,
-    initialComparisons: initialComp,
-    onSave,
-  });
+  const answers = ahpState.responses?.[userId]?.alternativeMatrices?.[criterionId];
+  const matrix = useLayerMatrix(criterionId, alternativeItems, answers, tier, ahpState);
 
   const banner = (
     <div className="border-l-4 border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/40 px-3 py-2 text-sm text-slate-700 dark:text-slate-300">
@@ -90,24 +128,10 @@ function DecisionComparisons({ ahpState, userId }: ComparisonPanelProps) {
 
   const criteriaItems = structure?.criteria ?? [];
   const alternativeItems = structure?.alternatives ?? [];
+  const factorsKey = useListKey(criteriaItems);
+  const alternativesKey = useListKey(alternativeItems);
 
   const hasSufficientStructure = criteriaItems.length >= 2 && alternativeItems.length >= 2;
-
-  const onSave = useCallback(
-    (layer: string, comparisons: ComparisonMap) => {
-      ahpState.saveComparisons(layer, comparisons);
-    },
-    [ahpState],
-  );
-
-  const initialCritComp = ahpState.responses?.[userId]?.criteriaMatrix ?? {};
-  const criteriaMatrix = useMatrix({
-    n: criteriaItems.length,
-    tier,
-    layer: 'criteria',
-    initialComparisons: initialCritComp,
-    onSave,
-  });
 
   if (!ahpState.modelId) {
     return <p className="text-gray-500 dark:text-gray-400">Create a decision first in the Decisions tab.</p>;
@@ -137,13 +161,6 @@ function DecisionComparisons({ ahpState, userId }: ComparisonPanelProps) {
   const activeCriterion = !isCriteriaLayer
     ? criteriaItems.find((c) => c.id === activeLayer)
     : null;
-
-  const criteriaBanner = (
-    <div className="border-l-4 border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-800/40 px-3 py-2 text-sm text-slate-700 dark:text-slate-300">
-      Ranking decision factors — how important is each for:{' '}
-      <span className="font-medium">{ahpState.model?.goal ?? '(goal)'}</span>
-    </div>
-  );
 
   return (
     <div className="space-y-6">
@@ -183,19 +200,19 @@ function DecisionComparisons({ ahpState, userId }: ComparisonPanelProps) {
         </details>
       )}
 
-      {isCriteriaLayer && (
-        <PairwiseComparisonLayer
-          items={criteriaItems}
-          tier={tier}
-          matrix={criteriaMatrix}
-          banner={criteriaBanner}
-          isOwner={isOwner}
-        />
-      )}
+      <FactorLayer
+        key={factorsKey}
+        shown={isCriteriaLayer}
+        criteriaItems={criteriaItems}
+        tier={tier}
+        ahpState={ahpState}
+        userId={userId}
+        isOwner={isOwner}
+      />
 
       {activeCriterion && (
         <AlternativeLayer
-          key={activeCriterion.id}
+          key={`${activeCriterion.id} ${alternativesKey}`}
           criterionId={activeCriterion.id}
           criterionLabel={activeCriterion.label}
           alternativeItems={alternativeItems}

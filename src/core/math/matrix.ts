@@ -171,6 +171,38 @@ export function selectComparisonsForTier(n: number, tier: CompletionTier, anchor
   return [...starPairs, ...extraPairs];
 }
 
+/**
+ * The pairs to ask one person for, or a run for its voters together, when `answered` are answered already (v0.23.4): an
+ * answer given is never un-asked. Those answered, then the tier's usual ones in their order, until there are as many as
+ * the tier asks for and they connect every item. By place, as the usual ones are: while the list has never changed, only
+ * usual pairs are answered, and this is `selectComparisonsForTier`.
+ */
+export function pairsForTier(n: number, tier: CompletionTier, answered: ComparisonMap): ComparisonPair[] {
+  const usual = selectComparisonsForTier(n, tier);
+  if (tier === 4) return usual;
+  // The items connected so far, each group known by one of its own.
+  const group = Array.from({ length: n }, (_, i) => i);
+  const groupOf = (i: number): number => {
+    let at = i;
+    while (group[at] !== at) at = group[at] = group[group[at]!]!;
+    return at;
+  };
+  let groups = n;
+  const chosen = new Map<string, ComparisonPair>();
+  const choose = ([i, j]: ComparisonPair) => {
+    chosen.set(`${i},${j}`, [i, j]);
+    const [a, b] = [groupOf(i), groupOf(j)];
+    if (a !== b) groups--;
+    group[a] = b;
+  };
+  for (const key of Object.keys(comparisonsWithin(n, answered))) choose(key.split(',').map(Number) as ComparisonPair);
+  for (const pair of usual) {
+    if (chosen.size >= usual.length && groups === 1) break;
+    choose(pair);
+  }
+  return [...chosen.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
 interface Neighbor {
   node: number;
   aij: number;

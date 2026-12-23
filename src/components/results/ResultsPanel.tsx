@@ -19,6 +19,15 @@ interface ResultsPanelProps {
   userId: string;
 }
 
+/** Why there are no scores, and who can run the synthesis. The words about withheld ones are William's (v0.23.4, 3). */
+function NoScores({ withheld, canRun }: { withheld: boolean; canRun: boolean }) {
+  const lines = withheld
+    ? [`These results may no longer match this decision, so they aren't shown. ${
+      canRun ? 'Run the synthesis to see up-to-date results.' : 'The owner of this decision can run the synthesis again.'}`]
+    : ['No synthesis results yet.', ...(canRun ? [] : ['The owner of this decision runs the synthesis.'])];
+  return lines.map((line) => <p key={line} className="text-gray-500 dark:text-gray-400">{line}</p>);
+}
+
 export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
   const [activeCriterion, setActiveCriterion] = useState<number | null>(null);
   const { mode } = useStorage();
@@ -53,11 +62,17 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
     return <p className="text-gray-500 dark:text-gray-400">Create a decision first.</p>;
   }
 
+  // Results from an earlier version, until it is known whether they still match (v0.23.4): a moment, at most.
+  if (ahpState.results === 'checking') return null;
+
+  // Why the last run was refused, wherever this person is told to run it.
+  const refusal = ahpState.error && <p className="text-sm text-red-600 dark:text-red-400">{ahpState.error}</p>;
+
   if (!synthesis) {
     return (
       <div className="space-y-4">
-        <p className="text-gray-500 dark:text-gray-400">No synthesis results yet.</p>
-        {canRunSynthesis ? (
+        <NoScores withheld={ahpState.results === 'withheld'} canRun={canRunSynthesis} />
+        {canRunSynthesis && (
           <button
             onClick={() => ahpState.runSynthesis()}
             disabled={ahpState.loading}
@@ -65,12 +80,8 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
           >
             {ahpState.loading ? 'Computing...' : 'Run Synthesis'}
           </button>
-        ) : (
-          <p className="text-gray-500 dark:text-gray-400">The owner of this decision runs the synthesis.</p>
         )}
-        {ahpState.error && (
-          <p className="text-sm text-red-600 dark:text-red-400">{ahpState.error}</p>
-        )}
+        {refusal}
       </div>
     );
   }
@@ -90,10 +101,10 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
         <SynthesisConfidenceBadge confidence={synthesis.summary.confidence} />
         {ahpState.model?.synthesisStatus === 'out_of_date' && (
           <span className="text-xs text-amber-600 dark:text-amber-400">
-            (comparisons changed — re-run synthesis)
+            {canRunSynthesis ? '(may be out of date — re-run synthesis)' : '(may be out of date — the owner can re-run the synthesis)'}
           </span>
         )}
-        {isOwner && (
+        {canRunSynthesis && (
           <button
             onClick={() => ahpState.runSynthesis()}
             disabled={ahpState.loading}
@@ -103,6 +114,7 @@ export default function ResultsPanel({ ahpState, userId }: ResultsPanelProps) {
           </button>
         )}
       </div>
+      {refusal}
 
       {canSeeAggregated ? (
         <>

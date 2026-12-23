@@ -216,29 +216,17 @@ describe('LocalStorageAdapter', () => {
       ).rejects.toThrow();
     });
 
-    it('saveComparisons and getComparisons round-trip', async () => {
+    it('a saved layer is in the response', async () => {
       await adapter.saveComparisons('m1', 'user1', 'criteria', { '0,1': 3, '0,2': 5 });
-      const result = await adapter.getComparisons('m1', 'user1', 'criteria');
+      const result = (await adapter.getResponse('m1', 'user1'))!.criteriaMatrix;
       expect(result['0,1']).toBe(3);
       expect(result['0,2']).toBe(5);
     });
 
-    it('getComparisons returns upper-triangle only', async () => {
-      await adapter.saveComparisons('m1', 'user1', 'criteria', { '0,1': 3 });
-      const result = await adapter.getComparisons('m1', 'user1', 'criteria');
-      // Only '0,1' should exist, not '1,0'
-      expect(Object.keys(result)).toEqual(['0,1']);
-    });
-
     it('saveComparisons for alternative layer', async () => {
       await adapter.saveComparisons('m1', 'user1', 'crit-1', { '0,1': 7 });
-      const result = await adapter.getComparisons('m1', 'user1', 'crit-1');
+      const result = (await adapter.getResponse('m1', 'user1'))!.alternativeMatrices['crit-1']!;
       expect(result['0,1']).toBe(7);
-    });
-
-    it('getComparisons returns empty for no response', async () => {
-      const result = await adapter.getComparisons('m1', 'nouser', 'criteria');
-      expect(result).toEqual({});
     });
   });
 
@@ -302,7 +290,7 @@ describe('LocalStorageAdapter', () => {
         adapter.saveComparisons('m1', 'student1', 'criteria', { '0,1': 3 }),
       ).resolves.not.toThrow();
 
-      const result = await adapter.getComparisons('m1', 'student1', 'criteria');
+      const result = (await adapter.getResponse('m1', 'student1'))!.criteriaMatrix;
       expect(result['0,1']).toBe(3);
     });
 
@@ -315,7 +303,7 @@ describe('LocalStorageAdapter', () => {
       // must not wipe their existing judgments.
       await adapter.addCollaborator('m1', createCollaboratorDoc('student1', 'editor', true));
 
-      const result = await adapter.getComparisons('m1', 'student1', 'criteria');
+      const result = (await adapter.getResponse('m1', 'student1'))!.criteriaMatrix;
       expect(result['0,1']).toBe(5);
     });
   });
@@ -365,6 +353,19 @@ describe('LocalStorageAdapter', () => {
       ]);
       await adapter.removeCollaborator('m1', 'alice');
       expect(await adapter.getCollaborators('m1')).toEqual([]);
+    });
+
+    it('v0.23.4: a list change gives the order to who has left too: their answers are stored, and count if they return', async () => {
+      const list = (...ids: string[]) => ({ criteria: ids.map((id) => ({ id, label: id, description: '' })), alternatives: [], structureVersion: ids.length });
+      await adapter.createModel('m1', createModelDoc('Test', 'Goal', 'owner'), list('a', 'b', 'c'));
+      await adapter.addCollaborator('m1', createCollaboratorDoc('alice', 'editor', true));
+      await adapter.saveComparisons('m1', 'alice', 'criteria', { '1,2': 5 });
+      // As v0.23.3 left them: no order beside the answers.
+      const { itemOrder: _own, ...asBefore } = (await adapter.getResponse('m1', 'alice'))!;
+      await adapter.createResponse('m1', asBefore);
+      await adapter.removeCollaborator('m1', 'alice');
+      await adapter.updateStructure('m1', list('b', 'c'));
+      expect(await adapter.getResponse('m1', 'alice')).toEqual({ ...asBefore, orderBefore: { criteria: ['a', 'b', 'c'], alternatives: [] } });
     });
 
     it('removeCollaborator is a no-op for unknown users', async () => {

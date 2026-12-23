@@ -14,6 +14,7 @@ import ResultsPanel from './components/results/ResultsPanel';
 import ManagePanel from './components/settings/ManagePanel';
 import GlobalSettingsPanel from './components/settings/GlobalSettingsPanel';
 import InvitationBanner from './components/shell/InvitationBanner';
+import AffectedDecisionNotice from './components/shell/AffectedDecisionNotice';
 import CloudLoadNotice from './components/shell/CloudLoadNotice';
 import FirstRunBanner from './components/shell/FirstRunBanner';
 import LocalStorageCaution from './components/shell/LocalStorageCaution';
@@ -198,7 +199,7 @@ export default function App() {
 
       {/* App-wide notices, in the account contract's order (§11.1): invitation, first run, Terms sign-out or signed
           out elsewhere, the local-storage caution, the moved line, and on the Decisions page the candidates line.
-          Other app-wide banners (CloudLoadNotice) follow the group. An empty slot takes no space. */}
+          Other app-wide banners (the two about the open decision) follow the group. An empty slot takes no space. */}
       <div className="sf-col sf-notices" data-sf="notices">
         <InvitationBanner />
         <FirstRunBanner />
@@ -207,6 +208,7 @@ export default function App() {
         <MovedLineNotice />
         {activePage === 'Decisions' && <CandidatesLine />}
         {ahpState.modelId && <CloudLoadNotice modelId={ahpState.modelId} title={ahpState.model?.title ?? ''} />}
+        {ahpState.affected && <AffectedDecisionNotice />}
       </div>
 
       <main id="main" className={activePage === 'Decisions' ? 'sf-col sf-main' : 'sf-col sf-main sf-main--capped'} data-sf="main">
