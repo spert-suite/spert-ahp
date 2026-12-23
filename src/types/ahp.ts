@@ -462,7 +462,7 @@ export interface AHPState {
   synthesis: SynthesisBundle | null;
   loading: boolean;
   error: string | null;
-  /** v0.23.6: set while `error` is a refused run's: what that run depended on (`runInputs`). */
+  /** v0.23.6: what the run depended on (`runInputs`), when `error` is a refused run's. */
   refusedOn?: string;
   /**
    * The open decision's `owner` and `members`, from the cloud subscription (v0.21.7). Null in local mode and until

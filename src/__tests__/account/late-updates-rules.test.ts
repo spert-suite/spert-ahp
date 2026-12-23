@@ -89,6 +89,15 @@ describe('R1: what an update from the account waits for', () => {
     },
   );
 
+  it('the answer to an edit asks that decision’s listener only', async () => {
+    const answer = onItsWay('edit', 'm2');
+    writeElsewhere(PATH, { goal: 'Ben’s' });
+    await soon();
+    answer(true);
+    await soon();
+    expect(goals).toEqual(['Ben’s']); // once
+  });
+
   it('an edit of another decision: updates go on', async () => {
     onItsWay('edit', 'm2');
     writeElsewhere(PATH, { goal: 'Ben’s' });
@@ -101,6 +110,18 @@ describe('R2: nothing skipped is lost', () => {
   it('skipped while the SDK had this tab’s own write: taken in when that is confirmed, though no field changed then', async () => {
     fake.writes = 'late';
     void cloud.updateModel('m1', { title: 'Plan 2' });
+    writeElsewhere(PATH, { goal: 'Ben’s' });
+    await soon();
+    expect(goals).toEqual([]);
+    answerWrites();
+    await soon();
+    expect(goals).toEqual(['Ben’s']);
+  });
+
+  it('a write of another kind that the SDK has queued: what it says is not shown before it is confirmed', async () => {
+    fake.writes = 'late';
+    void cloud.saveSynthesis('m1', 's1', { summary: null } as never).catch(() => {});
+    await soon();
     writeElsewhere(PATH, { goal: 'Ben’s' });
     await soon();
     expect(goals).toEqual([]);

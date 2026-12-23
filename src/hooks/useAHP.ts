@@ -75,7 +75,7 @@ function runInputs({ structure, model, collaborators, responses }: AHPState): st
 /** A refused run's error is shown until something the run depended on has changed, by whoever's hand (v0.23.6). */
 function reducer(state: AHPState, action: AHPAction): AHPState {
   const next = reduce(state, action);
-  if (next === state || next.refusedOn === undefined || next.refusedOn === runInputs(next)) return next;
+  if (next === state || next.error === null || next.refusedOn === undefined || next.refusedOn === runInputs(next)) return next;
   return { ...next, error: null, refusedOn: undefined };
 }
 
@@ -102,10 +102,10 @@ function reduce(state: AHPState, action: AHPAction): AHPState {
     }
     case 'SET_MODEL': {
       const { modelId, meta, structure } = action.payload;
-      return { ...state, modelId, model: meta, structure, synthesis: stillPublished(state, meta), error: null, refusedOn: undefined };
+      return { ...state, modelId, model: meta, structure, synthesis: stillPublished(state, meta), error: null };
     }
     case 'REREAD_MODEL':
-      return { ...reduce(state, { type: 'SET_MODEL', payload: action.payload }), error: state.error, refusedOn: state.refusedOn };
+      return { ...reduce(state, { type: 'SET_MODEL', payload: action.payload }), error: state.error };
     case 'TAKE_IN':
       return keepSame(state, { ...state, ...action.payload, synthesis: action.payload.synthesis ?? stillPublished(state, action.payload.model) });
     case 'SET_STRUCTURE': {
@@ -129,7 +129,7 @@ function reduce(state: AHPState, action: AHPAction): AHPState {
       return { ...state, synthesis: action.payload };
     case 'SET_LOADING':
       // A run that starts, or ends well, has no refusal (v0.23.4: Results shows one beside older results too).
-      return { ...state, loading: action.payload, error: null, refusedOn: undefined };
+      return { ...state, loading: action.payload, error: null };
     case 'SET_ERROR':
       return { ...state, error: action.payload, refusedOn: action.refusedOn, loading: false };
     case 'CLEAR_SAVE_ERROR':
@@ -203,8 +203,10 @@ export function useAHP(userId: string): UseAHPReturn {
     drawnRef.current = state;
   });
   const dispatch = useCallback((action: AHPAction) => {
-    latestRef.current = reducer(latestRef.current, action);
-    setState(latestRef.current);
+    const next = reducer(latestRef.current, action);
+    if (next === latestRef.current) return;
+    latestRef.current = next;
+    setState(next);
   }, []);
   useEffect(
     () =>
@@ -270,8 +272,7 @@ export function useAHP(userId: string): UseAHPReturn {
   const loadModel = useCallback(async (modelId: string, onlyIfOpen = false): Promise<void> => {
     // v0.23.3 (R3): a refresh is for the open decision. One that comes late (an invitation takes seconds to be answered)
     // neither closes the decision opened since nor shows anything in it.
-    // In an account there is nothing to read: the listener brings what is stored, and it alone knows when (v0.23.6).
-    if (onlyIfOpen && (mode !== 'local' || latestRef.current.modelId !== modelId)) return;
+    if (onlyIfOpen && latestRef.current.modelId !== modelId) return;
     const show = (action: AHPAction) => dispatch(onlyIfOpen ? inDecision(modelId, action) : action);
     leavingIdRef.current = null; // opening a decision (again) ends any earlier Leave's echo window
     if (!onlyIfOpen) openedGuardedLoad(modelId);
@@ -311,8 +312,8 @@ export function useAHP(userId: string): UseAHPReturn {
       .flatMap(([id, r]) => (id && r ? [[id, r] as const] : []));
     show({ type: 'SET_RESPONSES', payload: Object.fromEntries(found) });
     if (synthesis) show({ type: 'SET_SYNTHESIS', payload: synthesis });
-    takeInNewest(modelId); // it was open already, and something arrived while it was read again (v0.23.6)
-  }, [userId, storage, mode, dispatch]);
+    takeInNewest(modelId); // it was open already, and something arrived while its parts were read again (v0.23.6)
+  }, [userId, storage, dispatch]);
 
   // v0.23.3 (R3): a file of several decisions can replace the open one without opening it. In an account the listener
   // brings what is stored now; the browser's storage has none, so it is read again. The event's other sender, a claimed

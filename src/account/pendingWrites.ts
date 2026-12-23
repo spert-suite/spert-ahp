@@ -141,11 +141,7 @@ export function trackWrite<T>(meta: WriteMeta, run: () => Promise<T>): Promise<T
     },
   );
   entries.set(id, { ...meta, state: 'pending', settled });
-  if (meta.kind === 'edit') {
-    void settled.then(() => {
-      if (gen === generation) takeInNewest(meta.modelId);
-    });
-  }
+  if (meta.kind === 'edit') void settled.then(() => takeInNewest(meta.modelId));
   return p;
 }
 

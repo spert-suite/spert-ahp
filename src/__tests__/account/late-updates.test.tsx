@@ -19,6 +19,7 @@ vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables
 import { addItem, factorField, fake, go, held, layer, openPlan, pageText, rate, shownByName, storedByName, storedLabels, storedMeta, titleField, typeInto, wait, type Comparable } from './comparable';
 import { flush, freshPage, h1, openTile, signOutViaDialog } from './harness';
 import { answerWrites, readDoc, releaseGets, writeElsewhere } from '../fakes/fakeFirestore';
+import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
 import { createResponseDoc } from '../../core/models/AHPModel';
 import type { ComparisonMap } from '../../types/ahp';
 
@@ -124,6 +125,18 @@ describe('fault (a), R1: an update sent before one’s own save was answered', (
     expect(shownByName()).toMatchObject({ 'A>B': 5 });
     expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 5 });
   });
+});
+
+it('its tile pressed again, and ben’s change comes between two of the reads: the page has it at the end', async () => {
+  await openPlan('account', PLAN);
+  await go('Decisions');
+  fake.holdGets = PATH;
+  await openTile('Plan');
+  await act(async () => { releaseGets(); fake.holdGets = PATH; }); // its fields are read; the answers are still to come
+  await ben({ goal: 'Ben’s' });
+  await release();
+  await openTile('Plan').catch(() => {}); // already there
+  expect([h1(), goal().value]).toEqual(['Plan', 'Ben’s']);
 });
 
 describe('fault (c), R2: an update that came while a save was unanswered', () => {
@@ -241,6 +254,8 @@ describe('R4: what an update does to an error', () => {
 
   it.each<[string, () => Record<string, unknown>]>([
     ['his Voting is turned off', () => ({ collaborators: [collaborators('ana')[0], { ...collaborators('ana', 'ben')[1], isVoting: false }] })],
+    ['his answer for a factor', () => ({ responses: { ...responses(), ben: { ...responses()['ben'], alternativeMatrices: { 'id-Cost': T, 'id-Risk': T, 'id-Speed': { ...T, '0,1': 9 } } } } })],
+    ['someone new, who votes', () => ({ collaborators: collaborators('ana', 'ben', 'cal') })],
     ['the tier', () => ({ completionTier: 1 })],
     ['a new name', () => ({ criteria: ['Price', 'Risk', 'Speed'].map((label, i) => ({ id: `id-${['Cost', 'Risk', 'Speed'][i]}`, label, description: '' })) })],
     ['another alternative', () => ({ alternatives: ['A', 'B', 'C', 'D'].map((x) => ({ id: `id-${x}`, label: x, description: '' })) })],
@@ -251,6 +266,43 @@ describe('R4: what an update does to an error', () => {
     expect(pageText()).toContain(REFUSED);
     await ben(patch());
     expect(pageText()).not.toContain(REFUSED);
+  });
+
+  it('a refused run: it stays when an answer is stored again as it was, whatever order it is stored in, and when ben leaves the list as it is', async () => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,1': 3, '0,2': 5 }));
+    await run();
+    expect(pageText()).toContain(REFUSED);
+    await ben(withBen({ '0,2': 5, '0,1': 3 }));
+    await ben({ responses: { ...responses(), ben: { ...responses()['ben'], lastModifiedAt: 99 } }, structureVersion: 7 });
+    expect(pageText()).toContain(REFUSED);
+  });
+
+  it('a refused run: ben’s last answer comes while its status is being saved: nothing is said that is no longer so', async () => {
+    await openPlan('account', UNFINISHED);
+    await ben(withBen({ '0,1': 3 }));
+    const update = FirestoreAdapter.prototype.updateModel;
+    vi.spyOn(FirestoreAdapter.prototype, 'updateModel').mockImplementation(function (this: FirestoreAdapter, id, meta) {
+      if (meta.synthesisStatus === 'out_of_date') fake.writes = 'late';
+      return update.call(this, id, meta);
+    });
+    await run();
+    expect(pageText()).not.toContain(REFUSED); // its status is not saved yet
+    await ben(withBen(T));
+    await answer();
+    expect(pageText()).not.toContain(REFUSED);
+  });
+
+  it('a run while ben changes something: its results and his change are both there', async () => {
+    await openPlan('account', PLAN);
+    fake.writes = 'late';
+    await run();
+    await ben({ goal: 'Ben’s' });
+    for (let i = 0; i < 4; i++) await answer(1);
+    await answer();
+    expect(pageText()).toContain('Global Priority Scores');
+    await go('Decision');
+    expect(goal().value).toBe('Ben’s');
   });
 
   it('“Save failed”: it stays through an update, and ends with a later save, a title’s too', async () => {

@@ -178,7 +178,6 @@ describe('the account: Manage, after something was refused', () => {
     await flush();
   };
   const openWithCal = async () => {
-    fake.listen = true; // v0.23.6: in an account what Sharing changed comes by the listener, as it always does
     await openPlan('account', { ...PLAN, factors: ['Cost', 'Risk'], meta: { completionTier: 1 }, comparisons: { criteria: { '0,1': 3 }, factors: { Cost: M, Risk: M } } });
     await go('Decisions');
     const people = ['ana', 'cal'].map((userId, i) => ({ userId, role: i ? 'editor' : 'owner', isVoting: true }));
