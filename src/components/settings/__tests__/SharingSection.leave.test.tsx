@@ -35,9 +35,12 @@ interface Setup {
   membership?: DecisionMembership | null;
   leaveModel?: () => Promise<void>;
   title?: string;
+  error?: string | null;
+  /** false: the people are not known. */
+  people?: boolean;
 }
 
-function setup({ mode = 'cloud', role, ownerField = OWNER, membership, leaveModel, title = 'Pick a vendor' }: Setup) {
+function setup({ mode = 'cloud', role, ownerField = OWNER, membership, leaveModel, title = 'Pick a vendor', error = null, people = true }: Setup) {
   const members: Record<string, CollaboratorRole> = { [OWNER]: 'owner', [ME]: role };
   const onLeft = vi.fn();
   const leave = vi.fn(leaveModel ?? (async () => {}));
@@ -45,11 +48,11 @@ function setup({ mode = 'cloud', role, ownerField = OWNER, membership, leaveMode
     modelId: 'm1',
     model: { title },
     loading: false,
-    error: null,
-    collaborators: [
+    error,
+    collaborators: people ? [
       { userId: OWNER, role: 'owner', isVoting: true },
       { userId: ME, role, isVoting: true },
-    ],
+    ] : [],
     membership: membership === undefined ? { owner: ownerField, members } : membership,
     leaveModel: leave,
     loadModel: vi.fn(async () => {}),
@@ -102,6 +105,28 @@ describe('the gate', () => {
   it('not a key of members: not offered', () => {
     setup({ role: 'editor', membership: { owner: OWNER, members: { [OWNER]: 'owner' } } });
     expect(leaveButton()).toBeNull();
+  });
+});
+
+describe('“Couldn’t load sharing details”', () => {
+  const box = () => screen.queryByText('Couldn’t load sharing details. Refresh the page to try again.');
+
+  it('an error, and no people known: said', () => {
+    setup({ role: 'owner', ownerField: ME, error: 'Model m1 not found', people: false });
+    expect(box()).not.toBeNull();
+  });
+
+  it.each(['owner', 'editor'] as const)('an error of something else, the people known (%s): not said, and the section is there', (role) => {
+    setup({ role, ownerField: role === 'owner' ? ME : OWNER, error: 'Save failed.' });
+    expect(box()).toBeNull();
+    expect(screen.queryByText('This decision was shared with you.') !== null).toBe(role === 'editor');
+    expect(leaveButton() !== null).toBe(role === 'editor');
+    expect(screen.queryByText('Sharing')).not.toBeNull();
+  });
+
+  it('no error, and no people known yet: not said', () => {
+    setup({ role: 'owner', ownerField: ME, people: false });
+    expect(box()).toBeNull();
   });
 });
 

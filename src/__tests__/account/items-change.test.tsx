@@ -168,6 +168,58 @@ it('a voter who has not finished, though everything was compared by someone: Wil
   expect(pageText()).toContain("Synthesis can't run yet: someone who votes hasn't finished comparing. Ask everyone to open the Compare tab and fill in any pair marked “Not set”, under Decision Factors and under each factor. Then run the synthesis again. If someone won't be comparing, turn off their Voting on the Manage tab, under Sharing.");
 });
 
+// Until v0.23.4 any error took Sharing away, and the refusal sends the owner there.
+describe('the account: Manage, after something was refused', () => {
+  const COULDNT = 'Couldn’t load sharing details';
+  const voting = (who: string) => screen.queryByLabelText(`Voting rights for ${who}`) as HTMLInputElement | null;
+  const run = async () => {
+    await go('Results');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^(Re-r|R)un Synthesis$/ })); });
+    await flush();
+  };
+  const openWithCal = async () => {
+    await openPlan('account', { ...PLAN, factors: ['Cost', 'Risk'], meta: { completionTier: 1 }, comparisons: { criteria: { '0,1': 3 }, factors: { Cost: M, Risk: M } } });
+    await go('Decisions');
+    const people = ['ana', 'cal'].map((userId, i) => ({ userId, role: i ? 'editor' : 'owner', isVoting: true }));
+    seedDoc(PATH, { ...readDoc(PATH)!, members: { ana: 'owner', cal: 'editor' }, collaborators: people, responses: { ...responses(), cal: createResponseDoc('cal') } });
+    await flush();
+    await openTile('Plan');
+  };
+  /** Sharing shows Cal, with a switch; Cal's Voting is turned off, and a run gives scores. */
+  const turnsOffAndRuns = async () => {
+    await go('Manage');
+    await flush();
+    expect(pageText()).not.toContain(COULDNT);
+    expect(voting('cal')!.checked).toBe(true);
+    await act(async () => { fireEvent.click(voting('cal')!); });
+    await flush();
+    expect(voting('cal')!.checked).toBe(false);
+    await run();
+    expect(pageText()).toContain('Global Priority Scores');
+    expect(pageText()).not.toContain("Synthesis can't run yet");
+  };
+
+  it('a run, because a voter has not finished: their Voting switch is there, and once it is off a run gives scores', async () => {
+    await openWithCal();
+    await run();
+    expect(pageText()).toContain('turn off their Voting on the Manage tab, under Sharing.');
+    await turnsOffAndRuns();
+  });
+
+  it('a save: the same', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openWithCal();
+    await go('Compare');
+    vi.spyOn(FirestoreAdapter.prototype, 'saveComparisons').mockRejectedValueOnce(new Error('refused'));
+    await rate(0);
+    await wait(1700);
+    await flush();
+    await go('Results');
+    expect(pageText()).toContain('Save failed. Your last change may not have been saved.');
+    await turnsOffAndRuns();
+  });
+});
+
 describe.each(STORES)('a comparison that names no item (%s)', (store) => {
   /** As v0.23.3 left it: three alternatives compared, then one of them removed. */
   const AFFECTED: Comparable = { ...PLAN, alternatives: ['Red', 'Blue'], comparisons: { factors: { Cost: M } }, meta: { status: 'open' } };
