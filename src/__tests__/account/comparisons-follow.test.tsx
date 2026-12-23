@@ -385,6 +385,30 @@ describe('the account: list changes and comparisons that start together', () => 
     answerWrites();
   });
 
+  it('a list change, then a comparison of someone who had no order: both are kept', async () => {
+    const a = await cloud();
+    await Promise.all([a.updateStructure('m1', list(['Blue', 'Green'], 2)), a.saveComparisons('m1', 'ana', 'id-Cost', { '0,1': 7 }, seen(['Blue', 'Green']))]);
+    expect(storedByName('account', 'm1')).toEqual({ ...RED_BLUE, 'Cost: Blue>Green': 7 });
+    expect(storedLabels('account', 'm1')).toBe('Cost,Risk,Time / Blue,Green');
+  });
+
+  it('a list change writes no one’s answers: what someone saved meanwhile stays, and has its order', async () => {
+    const a = await cloud();
+    fake.cached = readDoc(PATH)!; // this tab's copy, from before the save below
+    const doc = readDoc(PATH)!;
+    const { ana } = doc['responses'] as Record<string, object>;
+    seedDoc(PATH, { ...doc, responses: { ana: { ...ana, alternativeMatrices: { 'id-Cost': { '0,1': 9, '0,2': 5 } } } } });
+    await a.updateStructure('m1', list(['Blue', 'Green', 'Red'], 2));
+    expect(storedByName('account', 'm1')).toEqual({ ...RED_BLUE, 'Cost: Red>Green': 5 });
+  });
+
+  it('a list change in a tab that has no copy of the decision asks the server for it', async () => {
+    const a = await cloud();
+    fake.cached = null;
+    await a.updateStructure('m1', list(['Blue', 'Green', 'Red'], 2));
+    expect(storedByName('account', 'm1')).toEqual(RED_BLUE);
+  });
+
   it('a save of who has no response is refused alone; a list change beside it is made', async () => {
     const a = await cloud();
     const change = a.updateStructure('m1', list(['Blue', 'Green'], 2));

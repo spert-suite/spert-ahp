@@ -82,110 +82,152 @@ const scoresByName = (b: SynthesisBundle, s: StructureDoc) => ({
 });
 const close = (a: Record<string, number>, b: Record<string, number>) => Object.keys(a).sort().join() === Object.keys(b).sort().join() && Object.keys(a).every((k) => Math.abs(a[k]! - b[k]!) < 1e-9);
 
-it.each(['browser', 'account'] as const)(`${HISTORIES} histories of ${STEPS} steps (%s)`, { timeout: 60_000 }, async (store) => {
-  let [runs, shown, kept] = [0, 0, 0];
-  for (let h = 1; h <= HISTORIES; h++) {
-    const n = random(h);
-    const tier = (1 + n(4)) as CompletionTier;
-    const id = `h${h}`;
-    const start = { criteria: ['Cost', 'Risk', 'Time'].slice(0, 2 + n(2)).map(item), alternatives: ['Red', 'Blue', 'Green', 'Grey'].slice(0, 2 + n(3)).map(item) };
+/** One decision and what its two people said, with the ways to change it and to judge it. */
+interface History {
+  id: string;
+  tier: CompletionTier;
+  n: (below: number) => number;
+  as: (p: Person) => StorageAdapter;
+  said: Record<Person, Said>;
+  /** Every list it has had. */
+  lists: StructureDoc[];
+  steps: string[];
+  results: { bundle: SynthesisBundle; byItem: Record<string, number> } | null;
+  count: { runs: number; shown: number; kept: number };
+}
+const at = (h: History) => `${h.id}, tier ${h.tier}: ${h.steps.join('; ')}`;
+
+async function begin(store: 'browser' | 'account', nth: number, count: History['count']): Promise<History> {
+  const n = random(nth);
+  const tier = (1 + n(4)) as CompletionTier;
+  const id = `h${nth}`;
+  const start = { criteria: ['Cost', 'Risk', 'Time'].slice(0, 2 + n(2)).map(item), alternatives: ['Red', 'Blue', 'Green', 'Grey'].slice(0, 2 + n(3)).map(item) };
+  let as: History['as'];
+  if (store === 'browser') {
     const local = new LocalStorageAdapter();
-    const cloud = Object.fromEntries(PEOPLE.map((p) => [p, new FirestoreAdapter(p)])) as Record<Person, FirestoreAdapter>;
-    const as = (p: Person): StorageAdapter => {
-      if (store === 'browser') return local;
+    as = () => local;
+    await local.createModel(id, { ...createModelDoc('Plan', '', 'ana'), title: 'Plan', completionTier: tier }, { ...start, structureVersion: 1 });
+    for (const p of PEOPLE) await local.createResponse(id, createResponseDoc(p));
+    for (const p of PEOPLE) await local.addCollaborator(id, { userId: p, role: p === 'ana' ? 'owner' : 'editor', isVoting: true });
+  } else {
+    const cloud = { ana: new FirestoreAdapter('ana'), ben: new FirestoreAdapter('ben') };
+    as = (p) => {
       authState.currentUser = makeUser(p);
       fake.authUid = p;
       return cloud[p];
     };
-    if (store === 'browser') {
-      await local.createModel(id, { ...createModelDoc('Plan', '', 'ana'), title: 'Plan', completionTier: tier }, { ...start, structureVersion: 1 });
-      for (const p of PEOPLE) await local.createResponse(id, createResponseDoc(p));
-      await local.addCollaborator(id, { userId: 'ana', role: 'owner', isVoting: true }).catch(() => {});
-      await local.addCollaborator(id, { userId: 'ben', role: 'editor', isVoting: true });
-    } else {
-      seedAccountDecision(id, 'Plan', 'ana', { ben: 'editor' });
-      const path = `spertahp_projects/${id}`;
-      seedDoc(path, { ...readDoc(path)!, ...start, status: 'open', completionTier: tier });
-    }
-    const said: Record<Person, Said> = { ana: new Map(), ben: new Map() };
-    const lists: StructureDoc[] = [(await as('ana').getStructure(id))!];
-    let results: { bundle: SynthesisBundle; byItem: Record<string, number> } | null = null;
-    const steps: string[] = [];
-    for (let step = 0; step < STEPS; step++) {
-      const who = PEOPLE[n(2)]!;
-      const now = lists.at(-1)!;
-      if (n(10) < 7) {
-        const seen = lists[Math.max(0, lists.length - 1 - (n(4) ? 0 : n(3)))]!;
-        const layer = n(3) ? seen.criteria[n(seen.criteria.length)]?.id ?? 'criteria' : 'criteria';
-        const l = layer === 'criteria' ? seen.criteria : seen.alternatives;
-        // One whole layer as the page would send it: what this person had answered of it there, and one more pair.
-        const known: ComparisonMap = {};
-        for (const { layer: of, a, b, value } of said[who].values()) {
-          const [i, j] = [l.findIndex((x) => x.id === a), l.findIndex((x) => x.id === b)];
-          if (of === layer && i >= 0 && j >= 0) known[i < j ? `${i},${j}` : `${j},${i}`] = i < j ? value : 1 / value;
-        }
-        if (l.length < 2) continue;
-        for (let more = 1 + n(6); more > 0; more--) {
-          const i = n(l.length - 1);
-          const j = i + 1 + n(l.length - 1 - i);
-          const value = [1, 2, 3, 5, 9, 1 / 2, 1 / 3, 1 / 7][n(8)]!;
-          known[`${i},${j}`] = value;
-          const [a, b] = [l[i]!.id, l[j]!.id];
-          const key = `${layer}/${[a, b].sort().join('|')}`;
-          said[who].set(key, a < b ? { layer, a, b, value } : { layer, a: b, b: a, value: 1 / value });
-          steps.push(`${who} ${clean(layer)} ${clean(a)}:${clean(b)}=${value.toFixed(2)}${seen === now ? '' : ' (from an earlier list)'}`);
-        }
-        await as(who).saveComparisons(id, who, layer, known, orderOf(seen));
-      } else {
-        const which = n(3) ? 'alternatives' : 'criteria';
-        const l = [...now[which]];
-        const op = n(4);
-        if (op === 0) l.push(item(`N${step}`));
-        else if (op === 1 && l.length > 1) l.splice(n(l.length), 1);
-        else if (op === 2 && l.length > 1) l.splice(n(l.length), 0, ...l.splice(n(l.length), 1));
-        else if (l[0]) l[0] = { ...l[0], label: `renamed ${step}` };
-        steps.push(`${who} ${which}: ${l.map((x) => clean(x.id)).join()}`);
-        const next = { ...now, [which]: l, structureVersion: now.structureVersion + 1 };
-        await as(who).updateStructure(id, next);
-        lists.push(next);
-      }
+    seedAccountDecision(id, 'Plan', 'ana', { ben: 'editor' });
+    const path = `spertahp_projects/${id}`;
+    seedDoc(path, { ...readDoc(path)!, ...start, status: 'open', completionTier: tier });
+  }
+  return { id, tier, n, as, said: { ana: new Map(), ben: new Map() }, lists: [(await as('ana').getStructure(id))!], steps: [], results: null, count };
+}
 
-      const at = `history ${h}, tier ${tier}: ${steps.join('; ')}`;
-      const list = (await as(who).getStructure(id))!;
-      for (const p of PEOPLE) {
-        const r = (await as(who).getResponse(id, p))!;
-        const read = inListOrder(r, list);
-        const want = equalled(wanted(said[p], list));
-        expect(equalled(byName(read, list)), `${p}, ${at}`).toEqual(want);
-        expect(namesNoItem(r, list), at).toBe(false);
-        kept += Object.keys(want).length;
-      }
-      if (results) {
-        const s = resultsShown(results.bundle, list, null).synthesis;
-        if (s) {
-          shown++;
-          expect(close(scoresByName(s, list), results.byItem), at).toBe(true);
-        } else expect(Object.keys(scoresByName(results.bundle, list)).sort(), at).not.toEqual(Object.keys(results.byItem).sort());
-      }
-      if (n(4) === 0) {
-        const model = { ...createModelDoc('Plan', '', 'ana'), completionTier: tier };
-        const run = (storage: StorageAdapter) => computeSynthesis({ modelId: id, structure: list, model, storage }).then((r) => r.bundle, (e: Error) => e.message);
-        const [ours, theirs] = [await run(as(who)), await run(fresh(said, list))];
-        if (typeof ours === 'string' || typeof theirs === 'string') expect(ours, at).toEqual(theirs);
-        else {
-          runs++;
-          expect(close(scoresByName(ours, list), scoresByName(theirs, list)), at).toBe(true);
-          results = { bundle: ours, byItem: scoresByName(ours, list) };
-        }
-      }
+/** What this person had answered of a layer, by the places of `l`: the page sends the whole layer. */
+function answered(said: Said, layer: string, l: StructuredItem[]): ComparisonMap {
+  const out: ComparisonMap = {};
+  for (const { layer: of, a, b, value } of said.values()) {
+    const [i, j] = [l.findIndex((x) => x.id === a), l.findIndex((x) => x.id === b)];
+    if (of === layer && i >= 0 && j >= 0) out[i < j ? `${i},${j}` : `${j},${i}`] = i < j ? value : 1 / value;
+  }
+  return out;
+}
+
+/** Someone compares a few pairs of one layer, in the list as it is or, one time in four, as it was up to two changes ago. */
+async function compare(h: History, who: Person): Promise<void> {
+  const { n, said, lists } = h;
+  const seen = lists[Math.max(0, lists.length - 1 - (n(4) ? 0 : n(3)))]!;
+  const layer = n(3) ? (seen.criteria[n(seen.criteria.length)]?.id ?? 'criteria') : 'criteria';
+  const l = layer === 'criteria' ? seen.criteria : seen.alternatives;
+  if (l.length < 2) return;
+  const comparisons = answered(said[who], layer, l);
+  for (let more = 1 + n(6); more > 0; more--) {
+    const i = n(l.length - 1);
+    const j = i + 1 + n(l.length - 1 - i);
+    const value = [1, 2, 3, 5, 9, 1 / 2, 1 / 3, 1 / 7][n(8)]!;
+    comparisons[`${i},${j}`] = value;
+    const [a, b] = [l[i]!.id, l[j]!.id];
+    said[who].set(`${layer}/${[a, b].sort().join('|')}`, { layer, a, b, value });
+    h.steps.push(`${who} ${clean(layer)} ${clean(a)}:${clean(b)}=${value.toFixed(2)}${seen === lists.at(-1) ? '' : ' (from an earlier list)'}`);
+  }
+  await h.as(who).saveComparisons(h.id, who, layer, comparisons, orderOf(seen));
+}
+
+/** Someone adds, removes, moves or renames an item. */
+async function changeTheList(h: History, who: Person): Promise<void> {
+  const { n } = h;
+  const now = h.lists.at(-1)!;
+  const which = n(3) ? 'alternatives' : 'criteria';
+  const l = [...now[which]];
+  const change = [
+    () => l.push(item(`N${h.steps.length}`)),
+    () => l.length > 1 && l.splice(n(l.length), 1),
+    () => l.length > 1 && l.splice(n(l.length), 0, ...l.splice(n(l.length), 1)),
+    () => { l[0] = { ...l[0]!, label: `renamed ${h.steps.length}` }; },
+  ][n(4)]!;
+  change();
+  h.steps.push(`${who} ${which}: ${l.map((x) => clean(x.id)).join()}`);
+  const next = { ...now, [which]: l, structureVersion: now.structureVersion + 1 };
+  await h.as(who).updateStructure(h.id, next);
+  h.lists.push(next);
+}
+
+/** Everyone's answers are what they said; the last results are beside their own items, or withheld when one came or went. */
+async function judge(h: History, who: Person): Promise<StructureDoc> {
+  const list = (await h.as(who).getStructure(h.id))!;
+  for (const p of PEOPLE) {
+    const r = (await h.as(who).getResponse(h.id, p))!;
+    const want = equalled(wanted(h.said[p], list));
+    expect(equalled(byName(inListOrder(r, list), list)), `${p}, ${at(h)}`).toEqual(want);
+    expect(namesNoItem(r, list), at(h)).toBe(false);
+    h.count.kept += Object.keys(want).length;
+  }
+  if (!h.results) return list;
+  const { synthesis } = resultsShown(h.results.bundle, list, null);
+  if (synthesis) {
+    h.count.shown++;
+    expect(close(scoresByName(synthesis, list), h.results.byItem), at(h)).toBe(true);
+  } else expect(Object.keys(scoresByName(h.results.bundle, list)).sort(), at(h)).not.toEqual(Object.keys(h.results.byItem).sort());
+  return list;
+}
+
+/** A run: the numbers, or the refusal, of the same run of a new decision. */
+async function runIt(h: History, who: Person, list: StructureDoc): Promise<void> {
+  const model = { ...createModelDoc('Plan', '', 'ana'), completionTier: h.tier };
+  const run = (storage: StorageAdapter) =>
+    computeSynthesis({ modelId: h.id, structure: list, model, storage }).then((r) => r.bundle, (e: Error) => e.message);
+  const [ours, theirs] = [await run(h.as(who)), await run(fresh(h.said, list))];
+  if (typeof ours === 'string' || typeof theirs === 'string') {
+    expect(ours, at(h)).toEqual(theirs);
+    return;
+  }
+  h.count.runs++;
+  expect(close(scoresByName(ours, list), scoresByName(theirs, list)), at(h)).toBe(true);
+  h.results = { bundle: ours, byItem: scoresByName(ours, list) };
+}
+
+/** A file of it: the same answers in the order of its own list, and no order beside them. */
+async function judgeItsFile(h: History): Promise<void> {
+  const file = await exportModel(h.as('ana'), h.id, 'ref');
+  for (const p of PEOPLE) {
+    const r = file.responses[p]!;
+    expect([r.itemOrder, r.orderBefore]).toEqual([undefined, undefined]);
+    expect(equalled(byName(r, file.structure)), `the file of ${at(h)}`).toEqual(equalled(wanted(h.said[p], file.structure)));
+  }
+}
+
+it.each(['browser', 'account'] as const)(`${HISTORIES} histories of ${STEPS} steps (%s)`, { timeout: 60_000 }, async (store) => {
+  const count = { runs: 0, shown: 0, kept: 0 };
+  for (let nth = 1; nth <= HISTORIES; nth++) {
+    const h = await begin(store, nth, count);
+    for (let step = 0; step < STEPS; step++) {
+      const who = PEOPLE[h.n(2)]!;
+      await (h.n(10) < 7 ? compare(h, who) : changeTheList(h, who));
+      const list = await judge(h, who);
+      if (h.n(4) === 0) await runIt(h, who, list);
     }
-    const file = await exportModel(as('ana'), id, 'ref');
-    for (const r of Object.values(file.responses)) {
-      expect(r).not.toHaveProperty('itemOrder');
-      expect(r).not.toHaveProperty('orderBefore');
-    }
-    for (const p of PEOPLE) expect(equalled(byName(file.responses[p]!, file.structure)), `the file of history ${h}`).toEqual(equalled(wanted(said[p], file.structure)));
+    await judgeItsFile(h);
   }
   // The control: enough was compared, run and shown for the above to mean something.
-  expect([runs > 300, shown > 500, kept > 50_000]).toEqual([true, true, true]);
+  expect([count.runs > 300, count.shown > 500, count.kept > 50_000], JSON.stringify(count)).toEqual([true, true, true]);
 });
