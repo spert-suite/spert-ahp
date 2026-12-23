@@ -16,7 +16,7 @@ Comparisons stay with their own items when you remove or move one.
   - If you only added or renamed items, nothing moved.
   - If you exported the decision before the change, import that file, and if AHP asks, choose "add". The new copy has only the owner's comparisons, beside the right items. Run the synthesis in it.
 - Results from earlier versions may not be shown until the synthesis is run again (in a shared decision, by the owner).
-- At Balanced and Thorough, every comparison you made now counts. Before, if you had added an item after comparing, some were left out, so a new run can give slightly different scores.
+- At Quick, Balanced and Thorough, every comparison you made now counts. Before, if you had added an item, or switched to a quicker tier, after comparing, some were left out, so a new run can give different scores.
 
 <!-- docs/ROADMAP.md: this release ends its first two items, the hint for people who can't re-run and the failed re-run that showed nothing. -->
 
