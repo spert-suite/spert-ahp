@@ -256,12 +256,18 @@ describe('R3: what is held of an edit that failed, and of a later one that was a
     expect(cell('f1')).toBe(other);
   });
 
-  it('of two pairs that failed in one save, the one saved since goes, whichever way round it stands', async () => {
-    const save = (m: Record<string, number>, alternatives: string[]) => cloud.saveComparisons('m1', 'ana', 'f0', m, { criteria: ['f0', 'f1'], alternatives });
-    await refused(() => save({ '0,1': 9, '0,2': 9 }, ['a', 'b', 'c']));
-    await save({ '1,2': 5 }, ['c', 'b', 'a']); // b over a
+  it.each([['criteria', {}], ['f0', T]])('of two pairs that failed in one save, the one saved since goes, whichever way round it stands: layer %s', async (layer, before) => {
+    const [three, abc] = [['f0', 'f1', 'f2'], ['a', 'b', 'c']];
+    page = { ...page, structure: lists(['Cost', 'Risk', 'Speed']) };
+    writeElsewhere(PATH, { ...page.structure });
+    /** The layer's own items stand the other way round, or not; the other kind's never do. */
+    const save = (m: Record<string, number>, items: (x: string[]) => string[] = (x) => x) =>
+      cloud.saveComparisons('m1', 'ana', layer, m, layer === 'criteria' ? { criteria: items(three), alternatives: abc } : { criteria: three, alternatives: items(abc) });
+    await refused(() => save({ '0,1': 9, '0,2': 9 }));
+    await save({ '1,2': 5 }, (x) => [...x].reverse()); // the second over the first
     await cloud.updateModel('m1', { goal: 'Mine' });
-    expect(held()?.responses['ana']!.alternativeMatrices['f0']).toEqual({ ...T, '0,2': 9 });
+    const mine = held()!.responses['ana']!;
+    expect(layer === 'criteria' ? mine.criteriaMatrix : mine.alternativeMatrices[layer]).toEqual({ ...before, '0,2': 9 });
   });
 
   it('a file made by hand can hold one id twice: each pair is held', async () => {

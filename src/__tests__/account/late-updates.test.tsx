@@ -447,9 +447,29 @@ describe('R4: what an update does to an error', () => {
     expect(pageText()).not.toContain(REFUSED);
   });
 
-  describe('in a decision kept in the browser', () => {
-    const LACKING: Comparable = { ...PLAN, comparisons: { criteria: { '0,1': 3 }, factors: { Cost: { '0,1': 3 }, Risk: T } } };
+  /** Of "Cost" only A with B is compared. */
+  const LACKING: Comparable = { ...PLAN, comparisons: { criteria: { '0,1': 3 }, factors: { Cost: { '0,1': 3 }, Risk: T } } };
 
+  it('a run that overtakes the save of the answer it lacks: it does not say what the page shows is not so', async () => {
+    await openPlan('account', { ...LACKING, comparisons: { ...LACKING.comparisons, factors: { Cost: { '0,1': 3, '1,2': 3 }, Risk: T } } });
+    let send!: () => void;
+    const until = new Promise<void>((r) => { send = r; });
+    const save = FirestoreAdapter.prototype.saveComparisons;
+    vi.spyOn(FirestoreAdapter.prototype, 'saveComparisons').mockImplementation(async function (this: FirestoreAdapter, ...args) { await until; return save.apply(this, args); });
+    await go('Compare');
+    await layer('Cost');
+    await rate(1);
+    await wait(PAUSE);
+    await run();
+    expect(storedMeta('account', 'm1').synthesisStatus).toBe('out_of_date'); // it was refused
+    expect(pageText()).not.toContain(REFUSED);
+    await act(async () => send());
+    await flush();
+    await run();
+    expect(pageText()).toContain('Global Priority Scores');
+  });
+
+  describe('in a decision kept in the browser', () => {
     it('open in two tabs: a refused run says why each time, until the missing comparison is made here', async () => {
       await openPlan('browser', LACKING);
       const at = Object.keys(localStorage).find((k) => k.includes('/m1/responses/'))!;
