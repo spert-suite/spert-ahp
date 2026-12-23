@@ -278,6 +278,55 @@ describe('the account: other people', () => {
   });
 });
 
+describe('the account: another person changes the list while a comparison waits out its pause', () => {
+  /** As a list change made on this version does it: the list turned round, and the list before it on ana's answers. */
+  const turnedRound = async (which: 'criteria' | 'alternatives') => {
+    const doc = readDoc(PATH)!;
+    const responses = doc['responses'] as Record<string, object>;
+    const ids = (k: string) => (doc[k] as { id: string }[]).map((x) => x.id);
+    const orderBefore = { criteria: ids('criteria'), alternatives: ids('alternatives') };
+    await act(async () => writeElsewhere(PATH, { [which]: [...(doc[which] as object[])].reverse(), structureVersion: 2, responses: { ...responses, ana: { ...responses['ana'], orderBefore } } }));
+    await flush();
+  };
+
+  it('its own list: it is saved at once, for the two it was set for, and the page shows it between them', async () => {
+    fake.listen = true;
+    await openPlan('account', { ...PLAN, as: 'editor' });
+    await go('Compare');
+    await layer('Risk');
+    await rate(2); // Blue over Green
+    await turnedRound('alternatives');
+    expect(storedByName('account', 'm1')).toEqual({ ...ALL, 'Risk: Blue>Green': 5 });
+    expect(shownByName()).toEqual({ 'Red>Blue': 3, 'Blue>Green': 5 });
+    await wait(1700);
+    expect(storedByName('account', 'm1')).toEqual({ ...ALL, 'Risk: Blue>Green': 5 });
+  });
+
+  it('Decision Factors, waiting under a chosen factor, the same', async () => {
+    fake.listen = true;
+    await openPlan('account', { ...PLAN, as: 'editor', comparisons: { factors: { Cost: M } } });
+    await go('Compare');
+    await rate(1); // Cost over Time
+    await layer('Cost');
+    await turnedRound('criteria');
+    expect(storedByName('account', 'm1')).toEqual({ ...COST, 'Factors: Cost>Time': 5 });
+    await layer('Decision Factors');
+    expect(shownByName()).toEqual({ 'Cost>Time': 5 });
+  });
+
+  it('the other list: the matrix goes on, and its comparison is saved when the pause is over', async () => {
+    fake.listen = true;
+    await openPlan('account', { ...PLAN, as: 'editor' });
+    await go('Compare');
+    await layer('Risk');
+    await rate(2);
+    await turnedRound('criteria');
+    expect(storedByName('account', 'm1')).toEqual(ALL);
+    await wait(1700);
+    expect(storedByName('account', 'm1')).toEqual({ ...ALL, 'Risk: Blue>Green': 5 });
+  });
+});
+
 describe('the account: list changes and comparisons that start together', () => {
   const list = (alternatives: string[], structureVersion: number): StructureDoc => {
     const item = (label: string) => ({ id: `id-${label}`, label, description: '' });
