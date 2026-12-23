@@ -85,6 +85,12 @@ export interface CollaboratorDoc {
   isVoting: boolean;
 }
 
+/** Item ids by place: which items the positions of a response's comparisons mean (core/answerOrder.ts). */
+export interface ItemOrder {
+  criteria: string[];
+  alternatives: string[];
+}
+
 export interface ResponseDoc {
   userId: string;
   status: ResponseStatus;
@@ -93,6 +99,10 @@ export interface ResponseDoc {
   cr: Record<string, unknown>;
   lastModifiedAt: number;
   structureVersionAtSubmission: number;
+  /** v0.23.4: the order its positions mean, written by the person's own save. It outranks `orderBefore`. */
+  itemOrder?: ItemOrder;
+  /** v0.23.4: the list as it was before a change of it, given to a response that had answers and no order. */
+  orderBefore?: ItemOrder;
 }
 
 export interface ModelIndexEntry {
@@ -368,6 +378,7 @@ export interface StorageAdapter {
   deleteModel(modelId: string): Promise<void>;
   listModels(): Promise<ModelIndexEntry[]>;
   getStructure(modelId: string): Promise<StructureDoc | null>;
+  /** Also gives `orderBefore`, the stored list, to every stored response that holds an answer and has no order. */
   updateStructure(modelId: string, structureDoc: StructureDoc): Promise<void>;
   addCollaborator(modelId: string, collaboratorDoc: CollaboratorDoc): Promise<void>;
   getCollaborators(modelId: string): Promise<CollaboratorDoc[]>;
@@ -389,8 +400,8 @@ export interface StorageAdapter {
   getResponse(modelId: string, userId: string): Promise<ResponseDoc | null>;
   createResponse(modelId: string, responseDoc: ResponseDoc): Promise<void>;
   updateResponse(modelId: string, userId: string, partial: Partial<ResponseDoc>): Promise<void>;
-  saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap): Promise<void>;
-  getComparisons(modelId: string, userId: string, layer: string): Promise<ComparisonMap>;
+  /** `seen` is the order the comparisons were set in: the list on the page then. Without it, the stored list. */
+  saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap, seen?: ItemOrder): Promise<void>;
   saveSynthesis(modelId: string, synthesisId: string, docs: Partial<SynthesisBundle>): Promise<void>;
   getSynthesis(modelId: string, synthesisId: string): Promise<SynthesisBundle | null>;
   // Subscription method stays sync-returning — returns the unsubscribe function.
@@ -467,7 +478,8 @@ export interface AHPActions {
   loadModel: (modelId: string, onlyIfOpen?: boolean) => Promise<void>;
   updateModel: (partialMeta: Partial<ModelDoc>) => Promise<void>;
   updateStructure: (newStructure: StructureDoc) => Promise<void>;
-  saveComparisons: (layer: string, comparisons: ComparisonMap) => Promise<void>;
+  /** `seen` is the order they were set in: the list the matrix was showing (v0.23.4). Without it, the list on the page. */
+  saveComparisons: (layer: string, comparisons: ComparisonMap, seen?: ItemOrder) => Promise<void>;
   runSynthesis: () => Promise<void>;
   closeModel: () => void;
   deleteModel: () => Promise<void>;
@@ -479,7 +491,12 @@ export interface AHPActions {
   storage: StorageAdapter;
 }
 
-export type UseAHPReturn = AHPState & AHPActions;
+export interface UseAHPReturn extends AHPState, AHPActions {
+  /** Everyone's answers by the positions of `structure`, the list on the page: what is shown and counted (v0.23.4). */
+  responses: Record<string, ResponseDoc>;
+  /** The same answers as stored, by the positions of their own orders (core/answerOrder.ts). */
+  storedResponses: Record<string, ResponseDoc>;
+}
 
 // ─── Reducer Actions ─────────────────────────────────────────
 
@@ -497,7 +514,7 @@ export type AHPAction =
   | { type: 'UPDATE_MODEL'; payload: Partial<ModelDoc> }
   | { type: 'SET_MEMBERSHIP'; payload: DecisionMembership | null }
   /** v0.23.3 (R1): merged into the page's copy as it is when this is reduced, not as it was when the save began. */
-  | { type: 'MERGE_COMPARISONS'; payload: { userId: string; layer: string; comparisons: ComparisonMap } }
+  | { type: 'MERGE_COMPARISONS'; payload: { userId: string; layer: string; comparisons: ComparisonMap; seen?: ItemOrder } }
   /** v0.23.3 (R3): a decision is being opened: any OTHER open decision closes first; the same one stays. */
   | { type: 'OPENING'; payload: string }
   /** v0.23.3 (R1, R3): applied only while `modelId` is the open decision, so nothing of one reaches another. */

@@ -74,7 +74,8 @@ const cases: Array<[string, (d: Doc) => void, string, (d: Doc) => void]> = [
   ['a response is a number', (d) => { (d['responses'] as Doc)['x'] = 5; }, 'responses', (d) => expect(Object.keys(d['responses'] as Doc)).toEqual(['owner-uid', 'ed-uid'])],
   ['a comparison key is reversed', (d) => { ((d['responses'] as Doc)['owner-uid'] as Doc)['criteriaMatrix'] = { '2,1': 3, '0,1': 2 }; }, 'response.criteriaMatrix', (d) => expect(((d['responses'] as Doc)['owner-uid'] as Doc)['criteriaMatrix']).toEqual({ '0,1': 2 })],
   ['a comparison value is not finite', (d) => { ((d['responses'] as Doc)['owner-uid'] as Doc)['alternativeMatrices'] = { c: { '0,1': 'x' } }; }, 'response.alternativeMatrices', (d) => expect(((d['responses'] as Doc)['owner-uid'] as Doc)['alternativeMatrices']).toEqual({ c: {} })],
-  ['a comparison key is outside the matrix (12 criteria)', (d) => { ((d['responses'] as Doc)['owner-uid'] as Doc)['criteriaMatrix'] = { '0,1': 2, '0,12': 3, '0,99999': 4 }; }, 'response.criteriaMatrix', (d) => expect(((d['responses'] as Doc)['owner-uid'] as Doc)['criteriaMatrix']).toEqual({ '0,1': 2 })],
+  ['an order has no list of alternatives', (d) => { ((d['responses'] as Doc)['owner-uid'] as Doc)['itemOrder'] = { criteria: ['c0'] }; }, 'response.itemOrder', (d) => expect((d['responses'] as Doc)['owner-uid']).not.toHaveProperty('itemOrder')],
+  ['an order before a change holds a number', (d) => { ((d['responses'] as Doc)['owner-uid'] as Doc)['orderBefore'] = { criteria: [7], alternatives: [] }; }, 'response.orderBefore', (d) => expect((d['responses'] as Doc)['owner-uid']).not.toHaveProperty('orderBefore')],
   ['synthesis is a string', (d) => { d['synthesis'] = 'x'; }, 'model.synthesis', (d) => expect(d['synthesis']).toBeNull()],
   ['members is a string', (d) => { d['members'] = 'x'; }, 'model.members', (d) => expect(d['members']).toEqual({})],
 ];
@@ -86,6 +87,16 @@ describe('guardModelDoc — hostile shapes are set aside, the rest loads', () =>
     expect(guardModelDoc(doc).setAside).toContain(rule);
     check(doc);
     expect(doc['goal']).toBe('Choose the best vendor');
+  });
+
+  // v0.23.4: the positions mean the response's own order, not the present list.
+  it('leaves positions past the end of the list, and raises nothing', () => {
+    const stored = { '0,1': 2, '0,12': 3, '0,99999': 4 };
+    const orders = { itemOrder: { criteria: ['c0'], alternatives: [] }, orderBefore: { criteria: [], alternatives: ['a0'] } };
+    const doc = legitimateDoc();
+    Object.assign((doc['responses'] as Doc)['owner-uid'] as Doc, { criteriaMatrix: { ...stored }, alternativeMatrices: { gone: { ...stored } }, ...orders });
+    expect(guardModelDoc(doc).setAside).toEqual([]);
+    expect((doc['responses'] as Doc)['owner-uid']).toMatchObject({ criteriaMatrix: stored, alternativeMatrices: { gone: stored }, ...orders });
   });
 
   it('never throws on junk at any level', () => {

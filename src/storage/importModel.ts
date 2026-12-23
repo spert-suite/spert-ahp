@@ -3,6 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { DISAGREEMENT_PRESETS } from '../core/models/constants';
+import { holdsAnAnswer, orderOf } from '../core/answerOrder';
 import { createResponseDoc } from '../core/models/AHPModel';
 import { getOrCreateWorkspaceId } from '../hooks/useSession';
 import type {
@@ -136,10 +137,15 @@ function pickAlternativeMatrices(v: unknown): Record<string, ComparisonMap> {
   return result;
 }
 
-function pickResponse(v: unknown, userId: string): ResponseDoc {
+/**
+ * The positions in a file mean its own list, so the answers are stored with that order beside them (v0.23.4); a person
+ * who answered nothing gets none. Positions past the end of the file's list are kept: they name no item and are never
+ * shown, but they tell that the file was written after an item was removed under its answers.
+ */
+function pickResponse(v: unknown, userId: string, list: StructureDoc): ResponseDoc {
   const s = isObject(v) ? v : {};
   const status: ResponseStatus = s['status'] === 'submitted' ? 'submitted' : 'in_progress';
-  return {
+  const response: ResponseDoc = {
     userId,
     status,
     criteriaMatrix: pickComparisonMap(s['criteriaMatrix']),
@@ -148,6 +154,7 @@ function pickResponse(v: unknown, userId: string): ResponseDoc {
     lastModifiedAt: pickNumber(s['lastModifiedAt'], Date.now()),
     structureVersionAtSubmission: pickNumber(s['structureVersionAtSubmission'], 0),
   };
+  return holdsAnAnswer(response) ? { ...response, itemOrder: orderOf(list) } : response;
 }
 
 /**
@@ -202,13 +209,14 @@ export function buildBundleFromEnvelope(
     ...(resultsVisibility ? { resultsVisibility } : {}),
   };
 
+  const structure = pickStructure(envelope.structure);
   return {
     meta: rewrittenMeta,
-    structure: pickStructure(envelope.structure),
+    structure,
     collaborators: [{ userId: currentUserId, role: 'owner', isVoting: true }],
     responses: {
       [currentUserId]: originalOwnerResponse
-        ? pickResponse(originalOwnerResponse, currentUserId)
+        ? pickResponse(originalOwnerResponse, currentUserId, structure)
         : createResponseDoc(currentUserId),
     },
     synthesis: null,

@@ -5,6 +5,7 @@
 import {
   doc,
   getDoc,
+  getDocFromCache,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -21,6 +22,7 @@ import {
 import { getDb } from '../lib/firebase';
 import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/callables';
 import { createResponseDoc } from '../core/models/AHPModel';
+import { orderOf, withAnswers, withOrderBefore } from '../core/answerOrder';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
 import { rememberDecision, trackWrite, type WriteMeta } from '../account/pendingWrites';
@@ -40,6 +42,7 @@ import type {
   ResponseDoc,
   ModelIndexEntry,
   ComparisonMap,
+  ItemOrder,
   SynthesisBundle,
   AHPExportBundle,
   PendingInvite,
@@ -159,12 +162,23 @@ const _relationHolds: [_MissingFromFirestoreModelDoc] extends [never]
   : ['ModelDoc key absent from FirestoreModelDoc:', _MissingFromFirestoreModelDoc] = true;
 void _relationHolds;
 
-/** Comparison saves that go out in one write (saveComparisons). */
-interface ComparisonBatch {
+/** A person's comparisons in one layer, by the positions of `seen` (without it, of the stored list). */
+interface AnswerStep {
+  userId: string;
+  layer: string;
+  comparisons: ComparisonMap;
+  seen?: ItemOrder;
+}
+
+/** One change of the list, or one save of comparisons. */
+type DecisionStep = { list: StructureDoc } | { answers: AnswerStep; refused?: Error };
+
+/** The changes of one decision that go out in one write (inOneWrite). */
+interface DecisionBatch {
   /** The Firestore instance it reads from. */
   db: unknown;
-  layers: Map<string, ComparisonMap>;
-  /** Its read has not answered yet, so another save can still join it. */
+  steps: DecisionStep[];
+  /** Its read has not answered yet, so another change can still join it. */
   reading: boolean;
   written: Promise<void>;
 }
@@ -224,6 +238,44 @@ function unwrapStructure(d: FirestoreModelDoc): StructureDoc {
  * Alias to AHPExportBundle so migration.ts's existing import keeps working.
  */
 export type ModelBundle = AHPExportBundle;
+
+/**
+ * What `steps`, applied to the stored decision in the order they were made, write: whole responses for those who saved
+ * comparisons, only `orderBefore` for those a list change gave it (no one's answers or save time), and the last list.
+ * Null when there is nothing to write. A save of someone who has no response is refused alone.
+ */
+function writeOf(d: FirestoreModelDoc, steps: readonly DecisionStep[]): Record<string, unknown> | null {
+  let list = unwrapStructure(d);
+  let responses = d.responses ?? {};
+  const saved = new Set<string>();
+  const ordered = new Set<string>();
+  let update: Record<string, unknown> | null = null;
+  for (const step of steps) {
+    if ('list' in step) {
+      const { criteria, alternatives, structureVersion } = step.list;
+      const next = withOrderBefore(responses, list);
+      next.given.forEach((userId) => ordered.add(userId));
+      responses = next.responses;
+      list = step.list;
+      update = { criteria, alternatives, structureVersion, schemaVersion: CURRENT_SCHEMA_VERSION }; // K2
+      continue;
+    }
+    const { userId, layer, comparisons, seen } = step.answers;
+    const response = responses[userId];
+    if (!response) {
+      step.refused = new Error(`Response for ${userId} not found`);
+      continue;
+    }
+    const next = withAnswers(response, list, seen ?? orderOf(list), layer, comparisons);
+    responses = { ...responses, [userId]: { ...next, lastModifiedAt: Date.now() } };
+    saved.add(userId);
+  }
+  for (const userId of saved) update = { ...update, [`responses.${userId}`]: responses[userId] };
+  for (const userId of ordered) {
+    if (!saved.has(userId)) update = { ...update, [`responses.${userId}.orderBefore`]: responses[userId]!.orderBefore };
+  }
+  return update;
+}
 
 class FirestoreAdapterCore implements StorageAdapter {
   constructor(protected uid: string) {}
@@ -579,13 +631,7 @@ class FirestoreAdapterCore implements StorageAdapter {
   }
 
   async updateStructure(modelId: string, structureDoc: StructureDoc): Promise<void> {
-    await updateDoc(docRef(modelId), {
-      criteria: structureDoc.criteria,
-      alternatives: structureDoc.alternatives,
-      structureVersion: structureDoc.structureVersion,
-      updatedAt: new Date().toISOString(),
-      schemaVersion: CURRENT_SCHEMA_VERSION, // K2
-    });
+    await this.inOneWrite(modelId, { list: structureDoc });
   }
 
   // ─── Collaborators ──────────────────────────────────────────
@@ -784,19 +830,21 @@ class FirestoreAdapterCore implements StorageAdapter {
   // ─── Comparisons ───────────────────────────────────────────
 
   /**
-   * The last batch of comparison saves, by decision and person (v0.23.3, R1). A save reads the whole response and
-   * writes it back, so of two started together (Decision Factors stays mounted under a chosen factor) the second must
-   * not write over the first. Saves that start while the first is still reading go out in its ONE write. They do not go
-   * one after the other: a page that came over HTTP/1.1 sends one request at a time, so the second write would still be
-   * waiting for the first's answer when a closing tab is gone.
+   * The last batch of each decision's list changes and comparison saves (v0.23.3, R1; list changes since v0.23.4). Each
+   * of them reads the decision and writes back what it makes of it, so of two started together the second must not
+   * work from the list or the answers as they were before the first. Those that start while the first is still reading
+   * go out in its ONE write, applied in the order they were made. They do not go one after the other: a page that came
+   * over HTTP/1.1 sends one request at a time, so the second write would still be waiting for the first's answer when a
+   * closing tab is gone.
    */
-  private comparisonBatches = new Map<string, ComparisonBatch>();
+  private decisionBatches = new Map<string, DecisionBatch>();
 
   async saveComparisons(
     modelId: string,
     userId: string,
     layer: string,
     comparisons: ComparisonMap,
+    seen?: ItemOrder,
   ): Promise<void> {
     // Validate upper-triangle (defensive — also enforced by useMatrix)
     for (const ck of Object.keys(comparisons)) {
@@ -805,83 +853,47 @@ class FirestoreAdapterCore implements StorageAdapter {
         throw new Error(`saveComparisons: invalid key '${ck}' — j must be > i (upper-triangle only)`);
       }
     }
+    await this.inOneWrite(modelId, { answers: { userId, layer, comparisons, seen } });
+  }
 
-    const key = `${modelId}/${userId}`;
+  private async inOneWrite(modelId: string, step: DecisionStep): Promise<void> {
     const db = requireDb();
-    const last = this.comparisonBatches.get(key);
-    // Only a read of this same instance is joined: one that a session's end has cut off would take this save with it.
-    if (last?.reading && last.db === db) {
-      last.layers.set(layer, { ...last.layers.get(layer), ...comparisons });
-      return last.written;
+    let batch = this.decisionBatches.get(modelId);
+    // Only a read of this same instance is joined: one that a session's end has cut off would take this step with it.
+    if (!batch?.reading || batch.db !== db) {
+      // The reference is made now, before the read: if the session ends meanwhile, the write meets that session's ended
+      // instance and is refused, and never goes out under the next person's.
+      const ref = docRef(modelId);
+      batch = { db, steps: [], reading: true, written: Promise.resolve() };
+      batch.written = this.writeDecision(ref, modelId, batch, 'list' in step);
+      this.decisionBatches.set(modelId, batch);
     }
-    // The reference is made now, before the read: if the session ends meanwhile, the write meets that session's ended
-    // instance and is refused, and never goes out under the next person's.
-    const ref = docRef(modelId);
-    const batch: ComparisonBatch = { db, layers: new Map([[layer, comparisons]]), reading: true, written: Promise.resolve() };
-    batch.written = this.writeComparisons(ref, modelId, userId, batch);
-    this.comparisonBatches.set(key, batch);
-    return batch.written;
+    batch.steps.push(step);
+    await batch.written;
+    if ('refused' in step && step.refused) throw step.refused;
   }
 
   /**
-   * One read, and one write of every layer in the batch when it has answered. The batch closes in the same step as the
-   * write is queued, so a save either is in it by then, or reads after this write and includes it.
+   * One read, and one write of every step in the batch when it has answered. The batch closes in the same step as the
+   * write is queued, so a change either is in it by then, or reads after this write and includes it.
    */
-  private async writeComparisons(
+  private async writeDecision(
     ref: ReturnType<typeof docRef>,
     modelId: string,
-    userId: string,
-    batch: ComparisonBatch,
+    batch: DecisionBatch,
+    listFirst: boolean,
   ): Promise<void> {
-    // Read existing response to merge comparisons in (Firestore dot-path
-    // updates replace whole map fields, so we need to merge client-side)
     let snap: Awaited<ReturnType<typeof getDoc>>;
     try {
-      snap = await getDoc(ref);
+      // A list change is made in the open decision, so this tab's copy of it is at hand, with its own unsent changes. It
+      // is not waited for: offline too, the change is on its way at once, as it was before it read anything.
+      snap = await (listFirst ? getDocFromCache(ref).catch(() => getDoc(ref)) : getDoc(ref));
     } finally {
       batch.reading = false;
     }
     if (!snap.exists()) throw new Error(`Model ${modelId} not found`);
-    const d = snap.data() as FirestoreModelDoc;
-    const existing = d.responses?.[userId];
-    if (!existing) throw new Error(`Response for ${userId} not found`);
-
-    const nextResponse: ResponseDoc = { ...existing, lastModifiedAt: Date.now() };
-    for (const [layer, comparisons] of batch.layers) {
-      if (layer === 'criteria') {
-        nextResponse.criteriaMatrix = { ...existing.criteriaMatrix, ...comparisons };
-      } else {
-        nextResponse.alternativeMatrices = {
-          ...(nextResponse.alternativeMatrices ?? {}),
-          [layer]: { ...(existing.alternativeMatrices?.[layer] ?? {}), ...comparisons },
-        };
-      }
-    }
-
-    await updateDoc(ref, {
-      [`responses.${userId}`]: nextResponse,
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
-  async getComparisons(modelId: string, userId: string, layer: string): Promise<ComparisonMap> {
-    const snap = await getDoc(docRef(modelId));
-    if (!snap.exists()) return {};
-    const d = guarded(modelId, snap.data(), false);
-    const response = d.responses?.[userId];
-    if (!response) return {};
-
-    const raw = layer === 'criteria'
-      ? response.criteriaMatrix ?? {}
-      : response.alternativeMatrices?.[layer] ?? {};
-
-    // Filter to upper-triangle only
-    const result: ComparisonMap = {};
-    for (const [ck, value] of Object.entries(raw)) {
-      const [i, j] = ck.split(',').map(Number) as [number, number];
-      if (i < j) result[ck] = value;
-    }
-    return result;
+    const update = writeOf(guarded(modelId, snap.data(), false), batch.steps);
+    if (update) await updateDoc(ref, { ...update, updatedAt: new Date().toISOString() });
   }
 
   // ─── Synthesis ─────────────────────────────────────────────
@@ -1149,8 +1161,15 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
     return this.w({ kind: 'reorder' }, () => super.reorderModels(orderedIds));
   }
   override updateStructure(modelId: string, structureDoc: StructureDoc): Promise<void> {
-    return this.w({ kind: 'edit', modelId, apply: (b) => ({ ...b, structure: structureDoc }) }, () =>
-      super.updateStructure(modelId, structureDoc),
+    return this.w(
+      {
+        kind: 'edit',
+        modelId,
+        // The page's copy from when the change was made has the list and the answers of one moment, so the orders it
+        // gives are right wherever the change ends up.
+        apply: (b) => ({ ...b, structure: structureDoc, responses: withOrderBefore(b.responses, b.structure).responses }),
+      },
+      () => super.updateStructure(modelId, structureDoc),
     );
   }
   override addCollaborator(modelId: string, collaboratorDoc: CollaboratorDoc): Promise<void> {
@@ -1182,7 +1201,13 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
       () => super.updateResponse(modelId, userId, partial),
     );
   }
-  override saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap): Promise<void> {
+  override saveComparisons(
+    modelId: string,
+    userId: string,
+    layer: string,
+    comparisons: ComparisonMap,
+    seen?: ItemOrder,
+  ): Promise<void> {
     return this.w(
       {
         kind: 'edit',
@@ -1190,20 +1215,11 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
         apply: (b) => {
           const cur = b.responses[userId];
           if (!cur) return b;
-          const next: ResponseDoc =
-            layer === 'criteria'
-              ? { ...cur, criteriaMatrix: { ...cur.criteriaMatrix, ...comparisons } }
-              : {
-                  ...cur,
-                  alternativeMatrices: {
-                    ...cur.alternativeMatrices,
-                    [layer]: { ...(cur.alternativeMatrices?.[layer] ?? {}), ...comparisons },
-                  },
-                };
+          const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, comparisons);
           return { ...b, responses: { ...b.responses, [userId]: next } };
         },
       },
-      () => super.saveComparisons(modelId, userId, layer, comparisons),
+      () => super.saveComparisons(modelId, userId, layer, comparisons, seen),
     );
   }
   override saveSynthesis(modelId: string, synthesisId: string, docs: Partial<SynthesisBundle>): Promise<void> {

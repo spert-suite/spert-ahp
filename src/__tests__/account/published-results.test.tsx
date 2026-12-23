@@ -177,8 +177,9 @@ async function resultsOf(value: number, at: number) {
     structure: { criteria: [item('Cost'), item('Risk')], alternatives: [item('A'), item('B')], structureVersion: 1 },
     storage: {
       getCollaborators: async () => [createCollaboratorDoc(uid, 'owner', true)],
-      getResponse: async () => ({ ...createResponseDoc(uid), lastModifiedAt: at }),
-      getComparisons: async () => pairs,
+      getResponse: async () => ({
+        ...createResponseDoc(uid), lastModifiedAt: at, criteriaMatrix: pairs, alternativeMatrices: { Cost: pairs, Risk: pairs },
+      }),
     } as unknown as StorageAdapter,
   });
   return { id: synthesisId, stored: serializeSynthesisForFirestore(synthesisId, bundle) };

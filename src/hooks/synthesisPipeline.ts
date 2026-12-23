@@ -13,6 +13,7 @@ import { consistencyRatio } from '../core/math/consistency';
 import { synthesize } from '../core/math/synthesis';
 import { llsmWeights, buildMatrix, comparisonsWithin } from '../core/math/matrix';
 import { principalEigenvector } from '../core/math/eigenvector';
+import { inListOrder } from '../core/answerOrder';
 import { hashObject } from './hashObject';
 import { MAX_COMPARISON_ITEMS, ERROR_CODES, exceedsComparisonLimit } from '../core/models/constants';
 import type {
@@ -78,9 +79,8 @@ export interface ComputeSynthesisResult {
  *      pairwise cosine similarity.
  *   6. Hashes the voter set + timestamps into a stable synthesisId.
  *
- * Pure with respect to side effects beyond `storage.getCollaborators`,
- * `storage.getResponse`, and `storage.getComparisons`. Does NOT persist the
- * result — callers write via `storage.saveSynthesis` + `storage.updateModel`.
+ * Pure with respect to side effects beyond `storage.getCollaborators` and
+ * `storage.getResponse`. Does NOT persist the result — callers write via `storage.saveSynthesis` + `storage.updateModel`.
  */
 export async function computeSynthesis(
   inputs: ComputeSynthesisInputs,
@@ -107,14 +107,16 @@ export async function computeSynthesis(
   const isVotingSnapshot: Record<string, boolean> = {};
 
   for (const collab of collabs) {
-    const response = await storage.getResponse(modelId, collab.userId);
-    if (!response) continue;
+    const stored = await storage.getResponse(modelId, collab.userId);
+    if (!stored) continue;
+    // By the positions of the list this run started with, whatever has happened to the list since (v0.23.4).
+    const response = inListOrder(stored, structure);
 
     voterTimestamps[collab.userId] = response.lastModifiedAt;
     isVotingSnapshot[collab.userId] = collab.isVoting;
 
     // Only keys that fit each matrix reach the maths — see comparisonsWithin.
-    const critComp = comparisonsWithin(n, await storage.getComparisons(modelId, collab.userId, 'criteria'));
+    const critComp = comparisonsWithin(n, response.criteriaMatrix);
     allCriteriaComparisons.push({ userId: collab.userId, comparisons: critComp });
 
     individualCR[collab.userId] = {
@@ -125,7 +127,7 @@ export async function computeSynthesis(
       if (!allAlternativeComparisons[criterion.id]) {
         allAlternativeComparisons[criterion.id] = [];
       }
-      const altComp = comparisonsWithin(numAlts, await storage.getComparisons(modelId, collab.userId, criterion.id));
+      const altComp = comparisonsWithin(numAlts, response.alternativeMatrices[criterion.id] ?? {});
       allAlternativeComparisons[criterion.id]!.push({
         userId: collab.userId,
         comparisons: altComp,

@@ -84,7 +84,6 @@ function build() {
     createResponse: async () => {},
     updateResponse: async () => {},
     saveComparisons: async (_m: string, _u: string, _l: string, _c: ComparisonMap) => {},
-    getComparisons: async () => ({}) as ComparisonMap,
     saveSynthesis: async (_m: string, _id: string, _d: Partial<SynthesisBundle>) => {},
     getSynthesis: async () => null,
     subscribeModel: (_id, cb) => {

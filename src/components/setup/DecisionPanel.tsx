@@ -5,16 +5,17 @@
 import { useId } from 'react';
 import ItemBuilder from './ItemBuilder';
 import TierSelector from './TierSelector';
+import { orderOf, sameOrder } from '../../core/answerOrder';
 import { useBufferedField } from '../../hooks/useBufferedField';
-import type { UseAHPReturn, CompletionTier } from '../../types/ahp';
+import type { UseAHPReturn, CompletionTier, StructuredItem } from '../../types/ahp';
 
 interface DecisionPanelProps {
   ahpState: UseAHPReturn;
 }
 
 export default function DecisionPanel({ ahpState }: DecisionPanelProps) {
-  const hasResponses = Object.keys(ahpState.responses).length > 0;
-  const hasComparisons = hasResponses && Object.values(ahpState.responses).some(
+  // As stored, not as shown: the lock on the tier outlasts the factors that were compared, here as in the storage.
+  const hasComparisons = Object.values(ahpState.storedResponses).some(
     (r) => Object.keys(r.criteriaMatrix ?? {}).length > 0,
   );
 
@@ -37,13 +38,12 @@ export default function DecisionPanel({ ahpState }: DecisionPanelProps) {
     },
   });
 
-  const handleStructureChange = (field: 'criteria' | 'alternatives', value: unknown) => {
-    const newStructure = {
-      ...ahpState.structure!,
-      [field]: value,
-      structureVersion: (ahpState.structure?.structureVersion ?? 0) + 1,
-    };
-    ahpState.updateStructure(newStructure);
+  const handleStructureChange = (field: 'criteria' | 'alternatives', items: StructuredItem[]) => {
+    const structure = ahpState.structure!;
+    const next = { ...structure, [field]: items };
+    // A new name is not a new version (v0.23.4): the items and their places are the same.
+    const renamed = sameOrder(orderOf(structure), orderOf(next));
+    ahpState.updateStructure({ ...next, structureVersion: (structure.structureVersion ?? 0) + (renamed ? 0 : 1) });
   };
 
   return (

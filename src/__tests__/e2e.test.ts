@@ -57,7 +57,7 @@ describe('E2E: full AHP workflow', () => {
     });
 
     // Verify comparisons stored
-    const storedComp = await result.current.storage.getComparisons(modelId!, USER_ID, 'criteria');
+    const storedComp = (await result.current.storage.getResponse(modelId!, USER_ID))!.criteriaMatrix;
     expect(storedComp['0,1']).toBe(3);
     expect(storedComp['0,2']).toBe(5);
     expect(storedComp['1,2']).toBe(2);
@@ -69,7 +69,7 @@ describe('E2E: full AHP workflow', () => {
       await result.current.saveComparisons('battery', { '0,1': 3 });
     });
 
-    const priceComp = await result.current.storage.getComparisons(modelId!, USER_ID, 'price');
+    const priceComp = (await result.current.storage.getResponse(modelId!, USER_ID))!.alternativeMatrices['price']!;
     expect(priceComp['0,1']).toBeCloseTo(1 / 3, 10);
   });
 
@@ -112,7 +112,7 @@ describe('E2E: full AHP workflow', () => {
     expect(r2.current.collaborators.length).toBe(1);
 
     // Verify comparisons persist
-    const comp = await r2.current.storage.getComparisons(modelId!, USER_ID, 'criteria');
+    const comp = (await r2.current.storage.getResponse(modelId!, USER_ID))!.criteriaMatrix;
     expect(comp['0,1']).toBe(7);
   });
 

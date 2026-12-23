@@ -396,6 +396,14 @@ export const firestoreModule = {
     if (!canGet(ref, existing)) throw denied();
     return snap(ref, existing);
   },
+  /** The document as this tab has it: at once, offline too. Refused where the person may not read it, as if not there. */
+  async getDocFromCache(ref: DocRef) {
+    live(ref.db);
+    fake.events.push(`cache ${ref.path}#${(ref.db ?? current).n}`);
+    const existing = fake.docs.get(ref.path);
+    if (!canGet(ref, existing)) throw unavailable();
+    return snap(ref, existing);
+  },
   async getDocFromServer(ref: DocRef) {
     return firestoreModule.getDoc(ref);
   },

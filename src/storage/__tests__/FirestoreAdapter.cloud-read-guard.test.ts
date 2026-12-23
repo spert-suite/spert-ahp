@@ -37,6 +37,7 @@ vi.mock('../../lib/firebase', () => ({ getDb: () => ({ __mock: true }) }));
 vi.mock('../../lib/callables', () => ({ callRevokeInvite: vi.fn(), callResendInvite: vi.fn(), callUpdateInvite: vi.fn() }));
 
 import { FirestoreAdapter } from '../FirestoreAdapter';
+import { inListOrder } from '../../core/answerOrder';
 import { isGuardedLoad, dismissGuardedLoad } from '../../lib/cloudLoadNotices';
 
 const UID = 'victim-uid';
@@ -121,8 +122,10 @@ describe('opening a model (getModel) and the live listener (subscribeModel)', ()
   it('returns only well-formed comparisons for a response', async () => {
     getDocMock.mockResolvedValue(snap('h', hostile));
     const adapter = new FirestoreAdapter(UID);
-    // "0,99999" names no pair of a 2-item matrix: set aside, never clamped.
-    expect(await adapter.getComparisons('h', UID, 'criteria')).toEqual({ '0,1': 3 });
-    expect(await adapter.getComparisons('h', UID, 'c0')).toEqual({});
+    const response = (await adapter.getResponse('h', UID))!;
+    // "0,99999" names no pair of a 2-item list. v0.23.4: handed over as stored, and left out of every list, never clamped.
+    expect(response.criteriaMatrix).toEqual({ '0,1': 3, '0,99999': 4 });
+    expect(response.alternativeMatrices).toEqual({});
+    expect(inListOrder(response, { criteria: good.criteria, alternatives: [] }).criteriaMatrix).toEqual({ '0,1': 3 });
   });
 });

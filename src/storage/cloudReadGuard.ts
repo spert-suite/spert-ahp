@@ -21,6 +21,7 @@
 
 import type { CollaboratorRole, ModelStatus, ResponseStatus, SynthesisStatus } from '../types/ahp';
 import { DISAGREEMENT_PRESETS } from '../core/models/constants';
+import { isOrder } from '../core/answerOrder';
 
 type Obj = Record<string, unknown>;
 type Hits = Set<string>;
@@ -64,14 +65,16 @@ const keepCollaborator = (v: unknown) =>
   isObj(v) && typeof v['userId'] === 'string' && oneOf(ROLES)(v['role']);
 
 /**
- * A comparison map: string "i,j" keys with integer i < j < n and finite numeric
- * values — what `saveComparisons` accepts for an n-item layer. A key outside the
- * matrix names no real pair, so it is SET ASIDE, never clamped onto one: moving
- * "0,99999" to "0,2" would apply someone's judgment to a pair they never rated.
- * (`comparisonsWithin` in core/math/matrix repeats the range check where the
- * maths runs, for data that never came through here.)
+ * A comparison map: string "i,j" keys with integer i < j and finite numeric values.
+ *
+ * Not measured by the present list (v0.23.4): the positions mean the response's own
+ * order (core/answerOrder.ts), so one past the present list's end is an item that has
+ * gone, not a fault. One past the end of its own order names no item: it is left as
+ * stored, and whoever turns the answers into a list leaves it out, never clamps it onto
+ * a pair the person never rated. (`comparisonsWithin` in core/math/matrix repeats the
+ * range check where the maths runs.)
  */
-export function guardComparisonMap(v: unknown, rule: string, hits: Hits, n = Infinity): Record<string, number> {
+export function guardComparisonMap(v: unknown, rule: string, hits: Hits): Record<string, number> {
   if (!isObj(v)) {
     if (v !== undefined && v !== null) hits.add(rule);
     return {};
@@ -79,36 +82,41 @@ export function guardComparisonMap(v: unknown, rule: string, hits: Hits, n = Inf
   const out: Record<string, number> = {};
   for (const [k, val] of Object.entries(v)) {
     const m = /^(\d+),(\d+)$/.exec(k);
-    if (m && Number(m[1]) < Number(m[2]) && Number(m[2]) < n && typeof val === 'number' && Number.isFinite(val)) out[k] = val;
+    if (m && Number(m[1]) < Number(m[2]) && typeof val === 'number' && Number.isFinite(val)) out[k] = val;
     else hits.add(rule);
   }
   return out;
 }
 
-function guardResponse(r: Obj, hits: Hits, nCriteria: number, nAlternatives: number): void {
+function guardResponse(r: Obj, hits: Hits): void {
   field(r, 'status', oneOf(RESPONSE_STATUSES), 'in_progress', 'response.status', hits);
-  r['criteriaMatrix'] = guardComparisonMap(r['criteriaMatrix'], 'response.criteriaMatrix', hits, nCriteria);
+  r['criteriaMatrix'] = guardComparisonMap(r['criteriaMatrix'], 'response.criteriaMatrix', hits);
   const alt = r['alternativeMatrices'];
   if (isObj(alt)) {
     // Object.fromEntries, not assignment: a "__proto__" layer key must stay an own property.
     r['alternativeMatrices'] = Object.fromEntries(
-      Object.entries(alt).map(([layer, comp]) => [layer, guardComparisonMap(comp, 'response.alternativeMatrices', hits, nAlternatives)]),
+      Object.entries(alt).map(([layer, comp]) => [layer, guardComparisonMap(comp, 'response.alternativeMatrices', hits)]),
     );
   } else {
     if (alt !== undefined && alt !== null) hits.add('response.alternativeMatrices');
     r['alternativeMatrices'] = {};
   }
+  for (const order of ['itemOrder', 'orderBefore']) {
+    if (r[order] === undefined || isOrder(r[order])) continue;
+    delete r[order];
+    hits.add(`response.${order}`);
+  }
   field(r, 'cr', isObj, {}, 'response.cr', hits);
   field(r, 'lastModifiedAt', isNumber, 0, 'response.lastModifiedAt', hits);
 }
 
-function guardResponses(d: Obj, hits: Hits, nCriteria: number, nAlternatives: number): void {
+function guardResponses(d: Obj, hits: Hits): void {
   const v = d['responses'];
   if (v === undefined || v === null) return;
   if (!isObj(v)) { d['responses'] = {}; hits.add('responses'); return; }
   const kept = Object.entries(v).filter(([, r]) => isObj(r));
   if (kept.length !== Object.keys(v).length) hits.add('responses');
-  for (const [, r] of kept) guardResponse(r as Obj, hits, nCriteria, nAlternatives);
+  for (const [, r] of kept) guardResponse(r as Obj, hits);
   // Object.fromEntries defines own properties: a "__proto__" key cannot reach the prototype.
   d['responses'] = Object.fromEntries(kept);
 }
@@ -138,8 +146,7 @@ export function guardModelDoc(raw: unknown): { doc: Obj; setAside: string[] } {
     field(c, 'isVoting', (v) => typeof v === 'boolean', false, 'collaborator.isVoting', hits);
   }
   if (d['_changeLog'] !== undefined) list(d, '_changeLog', isObj, '_changeLog', hits);
-  // After the item lists, so comparison keys are checked against the matrix sizes.
-  guardResponses(d, hits, criteria.length, alternatives.length);
+  guardResponses(d, hits);
   return { doc: d, setAside: [...hits] };
 }
 

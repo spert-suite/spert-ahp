@@ -216,29 +216,17 @@ describe('LocalStorageAdapter', () => {
       ).rejects.toThrow();
     });
 
-    it('saveComparisons and getComparisons round-trip', async () => {
+    it('a saved layer is in the response', async () => {
       await adapter.saveComparisons('m1', 'user1', 'criteria', { '0,1': 3, '0,2': 5 });
-      const result = await adapter.getComparisons('m1', 'user1', 'criteria');
+      const result = (await adapter.getResponse('m1', 'user1'))!.criteriaMatrix;
       expect(result['0,1']).toBe(3);
       expect(result['0,2']).toBe(5);
     });
 
-    it('getComparisons returns upper-triangle only', async () => {
-      await adapter.saveComparisons('m1', 'user1', 'criteria', { '0,1': 3 });
-      const result = await adapter.getComparisons('m1', 'user1', 'criteria');
-      // Only '0,1' should exist, not '1,0'
-      expect(Object.keys(result)).toEqual(['0,1']);
-    });
-
     it('saveComparisons for alternative layer', async () => {
       await adapter.saveComparisons('m1', 'user1', 'crit-1', { '0,1': 7 });
-      const result = await adapter.getComparisons('m1', 'user1', 'crit-1');
+      const result = (await adapter.getResponse('m1', 'user1'))!.alternativeMatrices['crit-1']!;
       expect(result['0,1']).toBe(7);
-    });
-
-    it('getComparisons returns empty for no response', async () => {
-      const result = await adapter.getComparisons('m1', 'nouser', 'criteria');
-      expect(result).toEqual({});
     });
   });
 
@@ -302,7 +290,7 @@ describe('LocalStorageAdapter', () => {
         adapter.saveComparisons('m1', 'student1', 'criteria', { '0,1': 3 }),
       ).resolves.not.toThrow();
 
-      const result = await adapter.getComparisons('m1', 'student1', 'criteria');
+      const result = (await adapter.getResponse('m1', 'student1'))!.criteriaMatrix;
       expect(result['0,1']).toBe(3);
     });
 
@@ -315,7 +303,7 @@ describe('LocalStorageAdapter', () => {
       // must not wipe their existing judgments.
       await adapter.addCollaborator('m1', createCollaboratorDoc('student1', 'editor', true));
 
-      const result = await adapter.getComparisons('m1', 'student1', 'criteria');
+      const result = (await adapter.getResponse('m1', 'student1'))!.criteriaMatrix;
       expect(result['0,1']).toBe(5);
     });
   });
