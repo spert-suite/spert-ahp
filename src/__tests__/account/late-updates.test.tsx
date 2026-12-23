@@ -454,8 +454,9 @@ describe('R4: what an update does to an error', () => {
     await openPlan('account', { ...LACKING, comparisons: { ...LACKING.comparisons, factors: { Cost: { '0,1': 3, '1,2': 3 }, Risk: T } } });
     let send!: () => void;
     const until = new Promise<void>((r) => { send = r; });
-    const save = FirestoreAdapter.prototype.saveComparisons;
-    vi.spyOn(FirestoreAdapter.prototype, 'saveComparisons').mockImplementation(async function (this: FirestoreAdapter, ...args) { await until; return save.apply(this, args); });
+    const unguarded = Object.getPrototypeOf(FirestoreAdapter.prototype) as FirestoreAdapter; // the save itself: it is registered all the same
+    const save = unguarded.saveComparisons;
+    vi.spyOn(unguarded, 'saveComparisons').mockImplementation(async function (this: FirestoreAdapter, ...args) { await until; return save.apply(this, args); });
     await go('Compare');
     await layer('Cost');
     await rate(1);
