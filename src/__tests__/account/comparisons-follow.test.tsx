@@ -311,6 +311,23 @@ describe('the account: another person changes the list while a comparison waits 
     await flush();
   };
 
+  it('only a new name: the matrix stays as it is, with what waits in it', async () => {
+    fake.listen = true;
+    await openPlan('account', { ...PLAN, as: 'editor' });
+    await go('Compare');
+    await layer('Risk');
+    await rate(2); // Blue over Green
+    const scale = screen.getAllByRole('button', { name: 'Set comparison to position -4' })[2]!;
+    const named = (readDoc(PATH)!['alternatives'] as { id: string }[]).map((x) => (x.id === 'id-Red' ? { ...x, label: 'Rouge' } : x));
+    await act(async () => writeElsewhere(PATH, { alternatives: named, structureVersion: 2 }));
+    await flush();
+    expect(pageText()).toContain('Rouge');
+    expect(scale.isConnected).toBe(true); // a new matrix would take the place, and the focus, from under the person
+    expect(storedByName('account', 'm1')).toEqual(ALL);
+    await wait(1700);
+    expect(storedByName('account', 'm1')).toEqual({ ...ALL, 'Risk: Blue>Green': 5 });
+  });
+
   it('its own list: it is saved at once, for the two it was set for, and the page shows it between them', async () => {
     fake.listen = true;
     await openPlan('account', { ...PLAN, as: 'editor' });
