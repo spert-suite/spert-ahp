@@ -241,7 +241,7 @@ describe('another member watching Results while the owner works (the account’s
   });
 
   it('a person whose comparisons are no longer stored leaves the page too', async () => {
-    const LOCKED = 'Tier is locked after the first response.';
+    const LOCKED = 'Tier is locked once decision factors have been compared.';
     fake.listen = true;
     await openPlan('account', { id: 'm1', title: 'Plan', as: 'editor' });
     const { ana, ben } = readDoc(PATH)!['responses'] as Record<string, object>;

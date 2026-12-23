@@ -40,7 +40,7 @@ export default function TierSelector({ value, onChange, disabled }: TierSelector
       </div>
       {disabled && (
         <p className="text-xs text-amber-600 dark:text-amber-400">
-          Tier is locked after the first response.
+          Tier is locked once decision factors have been compared.
         </p>
       )}
     </div>
