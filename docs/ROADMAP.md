@@ -24,34 +24,6 @@ William parked them for a later pass ("Q8" on the follow-ups plan). The evidence
 `~/Developer/frame26-evidence/FU-AHP/` (`STEP1-REPORT.md`, `STEP2-REPORT.md`). Line numbers are as of v0.21.2
 (`8966007`).
 
-### A collaborator is told to re-run a synthesis they can't run
-
-- **What:** when a decision's comparisons change after its synthesis, the Results heading shows "(comparisons changed —
-  re-run synthesis)". Every member sees it. Since v0.21.2 only the owner sees the Re-run Synthesis button in cloud
-  storage, so for an editor or viewer the hint names an action they can't take.
-- **Where:** `src/components/results/ResultsPanel.tsx:91-95`, the hint. It sits beside the owner-gated button at
-  `:96`.
-- **What was measured:** read from code. The hint's only condition is `synthesisStatus === 'out_of_date'`. The button's
-  is `isOwner`.
-- **Why it waited:** v0.21.2's words were approved before this was noticed, and new words are William's to approve.
-- **Suggested fix:** keep the hint for the owner. A collaborator sees words that say who can act, for example
-  "(comparisons changed; the owner can re-run the synthesis)". The words need William's approval. Gate it the way
-  `canRunSynthesis` (`:43`) gates the first run.
-
-### A failed re-run shows no error
-
-- **What:** if a re-run of the synthesis fails, for example on a pair no one has compared, nothing on the Results page
-  says so. The earlier results stay on screen, as though the re-run had worked or not yet finished.
-- **Where:** `src/components/results/ResultsPanel.tsx`. `ahpState.error` is rendered only in the no-synthesis branch
-  (`:56-72`, the error paragraph at `:71-72`). The view with results (from `:86`) never renders it.
-- **What was measured:** read from code. With a synthesis present, the component returns the results view, which has
-  no `ahpState.error`.
-- **Why it waited:** outside v0.21.2's scope. A visible error on the results view is a new piece of UI, and its words
-  are William's to approve.
-- **Suggested fix:** render `ahpState.error` near the Re-run Synthesis button in the results view, in the same red text
-  as the first-run case, and add a test that a failed re-run shows it. v0.21.2's plain message for an unanswered pair
-  (`synthesisPipeline.ts`) would then reach the owner here too.
-
 ### "No voting members with comparisons" is internal text
 
 - **What:** when a synthesis runs and no voting member has made any comparison yet, the error a user can see is the

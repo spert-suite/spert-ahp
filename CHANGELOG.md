@@ -1,5 +1,25 @@
 # SPERT® AHP — Changelog
 
+## v0.23.4 (December 23, 2026)
+
+Comparisons stay with their own items when you remove or move one.
+
+### Fixed
+- **Removing or dragging a factor or alternative no longer mixes up comparisons.** AHP kept comparisons by their place in the list. After an item was removed or dragged, some comparisons then belonged to other items, for everyone in the decision, and running the synthesis again gave wrong results. Each comparison now stays with its own two items.
+- **Scores no longer appear beside the wrong names.** If items were added or removed after the last run, Results asks for a new run instead of showing the old scores.
+- **AHP tells you what removing an item does.** It used to say that your comparisons would be cleared, but they weren't. Now only comparisons with that item are removed, and, for a factor, the comparisons of alternatives for it. Adding an item no longer asks, because nothing is lost.
+
+### Notes
+- **Reload every AHP tab that has been open since before this release.** In a shared decision, ask the others to do the same before anyone changes the list. In an older tab, scores can appear beside the wrong names, and comparisons made there may not be seen by others.
+- **Please check decisions where you removed or dragged a factor or alternative after comparing.** AHP didn't record the earlier order, so it can't move comparisons back.
+  - On the Compare tab, read every comparison, under Decision Factors and under each factor, and correct any that are wrong. Then run the synthesis again. In a shared decision, each person checks their own comparisons, and the owner runs the synthesis.
+  - If you only added or renamed items, nothing moved.
+  - If you exported the decision before the change, import that file, and if AHP asks, choose "add". The new copy has only the owner's comparisons, beside the right items. Run the synthesis in it.
+- Results from earlier versions may not be shown until the synthesis is run again (in a shared decision, by the owner).
+- At Balanced and Thorough, every comparison you made now counts. Before, if you had added an item after comparing, some were left out, so a new run can give slightly different scores.
+
+<!-- docs/ROADMAP.md: this release ends its first two items, the hint for people who can't re-run and the failed re-run that showed nothing. -->
+
 ## v0.23.3 (December 17, 2026)
 
 Results always belong to the decision you have open, and comparisons are no longer lost when you move on.
