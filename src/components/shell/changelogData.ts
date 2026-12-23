@@ -13,6 +13,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.23.6',
+    date: '2026-12-23',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'In your account, a change someone else makes while yours is being saved no longer undoes yours. Before, an earlier answer of yours could come back on the page, and your next click could save it.',
+          'Their change now appears as soon as yours is saved. Before, it sometimes didn\'t appear until something else in the decision changed.',
+          'If you sign out while changes are still being saved, AHP now keeps all of them. Before, one of two quick changes could be missing from what it kept in this browser.',
+          'Two sentences are now right. The Decision page says the tier is locked once decision factors have been compared, and the About page names only AIJ aggregation.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.23.5',
     date: '2026-12-23',
     sections: [
