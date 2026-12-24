@@ -1,6 +1,6 @@
 # SPERT® AHP — Changelog
 
-## v0.23.6 (December 23, 2026)
+## v0.23.6 (December 24, 2026)
 
 Fixes for shared decisions, for when someone else's change arrives while yours is still being saved.
 
