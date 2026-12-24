@@ -388,7 +388,7 @@ export function useAHP(userId: string): UseAHPReturn {
     if (model.synthesisStatus === 'current' && !stillRight) await markOutOfDate(modelId);
   }, [state, storage, putBackDecision, takeBackError, markOutOfDate, dispatch]);
 
-  const saveComparisons = useCallback(async (layer: string, comparisons: ComparisonMap, seen?: ItemOrder): Promise<void> => {
+  const saveComparisons = useCallback(async (layer: string, comparisons: ComparisonMap, seen?: ItemOrder, answered?: string[]): Promise<void> => {
     const { modelId, structure } = state;
     if (!modelId || !structure) return;
     // v0.23.4: the order they were set in goes with them, whatever the list is when they arrive.
@@ -402,7 +402,7 @@ export function useAHP(userId: string): UseAHPReturn {
     dispatch(inDecision(modelId, { type: 'MERGE_COMPARISONS', payload: { userId, layer, comparisons, seen: order } }));
 
     try {
-      await storage.saveComparisons(modelId, userId, layer, comparisons, order);
+      await storage.saveComparisons(modelId, userId, layer, comparisons, order, answered);
     } catch (err) {
       // A3: a sign-out race or permission error surfaces here instead of becoming an unhandled rejection. The page's
       // copy goes back to what is stored (v0.23.3, R2): here in local storage, by the listener in an account.

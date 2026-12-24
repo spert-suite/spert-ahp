@@ -1232,21 +1232,24 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
     layer: string,
     comparisons: ComparisonMap,
     seen?: ItemOrder,
+    answered = Object.keys(comparisons),
   ): Promise<void> {
-    // Stored pair by pair, so each pair is a part of its own, whichever way round its two items stand (v0.23.6).
+    // Each pair the person set is a part of its own, whichever way round its two items stand (v0.23.6). The rest of the
+    // table is stored with them, but is no answer to what was refused before.
     const ids = layer === 'criteria' ? seen?.criteria : seen?.alternatives;
-    const sets: Record<string, WriteIntent> = {};
-    for (const [pair, value] of Object.entries(comparisons)) {
-      const items = pair.split(',').map((n) => ids?.[Number(n)] ?? n).sort();
-      const part = `answer ${userId} ${layer} ${items.join(' ')}`;
-      // A file made by hand can hold one id twice: two pairs of one name are still two.
-      sets[part in sets ? `${part} ${pair}` : part] = (b) => {
-        const cur = b.responses[userId];
-        if (!cur) return b;
-        const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, { [pair]: value });
-        return { ...b, responses: { ...b.responses, [userId]: next } };
-      };
-    }
+    // A file made by hand can hold one id twice: the second is named with its place.
+    const nameOf = (n: string) => (ids?.indexOf(ids[Number(n)]!) === Number(n) ? ids[Number(n)] : `${ids?.[Number(n)]} ${n}`);
+    const sets = Object.fromEntries(
+      answered.map((pair): [string, WriteIntent] => [
+        `answer ${userId} ${layer} ${pair.split(',').map(nameOf).sort().join(' ')}`,
+        (b) => {
+          const cur = b.responses[userId];
+          if (!cur) return b;
+          const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, { [pair]: comparisons[pair]! });
+          return { ...b, responses: { ...b.responses, [userId]: next } };
+        },
+      ]),
+    );
     return this.w(
       { kind: 'edit', modelId, sets },
       () => super.saveComparisons(modelId, userId, layer, comparisons, seen),

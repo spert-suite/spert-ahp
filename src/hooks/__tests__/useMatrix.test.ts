@@ -40,28 +40,28 @@ describe('useMatrix', () => {
       return { ...hook, onSave };
     };
 
-    it.each<[string, (m: Matrix) => void, ComparisonMap]>([
-      ['a comparison set', (m) => m.setComparison(1, 2, 5), { '0,1': 2, '0,2': 7, '1,2': 5 }],
-      ['a comparison taken away', (m) => m.removeComparison(0, 1), { '0,2': 7 }],
-      ['two set', (m) => { m.setComparison(1, 2, 5); m.setComparison(0, 1, 9); }, { '0,1': 9, '0,2': 7, '1,2': 5 }],
-      ['one set and taken away again', (m) => { m.setComparison(1, 2, 5); m.removeComparison(1, 2); }, { '0,1': 2, '0,2': 7 }],
-    ])('%s keeps what had just arrived', (_what, click, want) => {
+    it.each<[string, (m: Matrix) => void, ComparisonMap, string[]]>([
+      ['a comparison set', (m) => m.setComparison(1, 2, 5), { '0,1': 2, '0,2': 7, '1,2': 5 }, ['1,2']],
+      ['a comparison taken away', (m) => m.removeComparison(0, 1), { '0,2': 7 }, []],
+      ['two set', (m) => { m.setComparison(1, 2, 5); m.setComparison(0, 1, 9); }, { '0,1': 9, '0,2': 7, '1,2': 5 }, ['1,2', '0,1']],
+      ['one set and taken away again', (m) => { m.setComparison(1, 2, 5); m.removeComparison(1, 2); }, { '0,1': 2, '0,2': 7 }, []],
+    ])('%s keeps what had just arrived, and only what was set is an answer', (_what, click, want, answered) => {
       vi.useFakeTimers();
       const { result, rerender, onSave } = start(click);
       rerender({ stored: { '0,1': 2, '0,2': 7 } });
       expect(result.current.comparisons).toEqual(want);
       act(() => { vi.advanceTimersByTime(1500); });
-      expect(onSave.mock.calls).toEqual([['criteria', want]]);
+      expect(onSave.mock.calls).toEqual([['criteria', want, answered]]);
     });
 
-    it.each<[string, (m: Matrix) => void, ComparisonMap]>([
-      ['set', (m) => m.setComparison(1, 2, 5), { '0,1': 2, '1,2': 5 }],
-      ['taken away', (m) => m.removeComparison(0, 1), {}],
-    ])('one %s as the matrix goes away is saved', (_what, click, want) => {
+    it.each<[string, (m: Matrix) => void, ComparisonMap, string[]]>([
+      ['set', (m) => m.setComparison(1, 2, 5), { '0,1': 2, '1,2': 5 }, ['1,2']],
+      ['taken away', (m) => m.removeComparison(0, 1), {}, []],
+    ])('one %s as the matrix goes away is saved', (_what, click, want, answered) => {
       const onSave = vi.fn();
       const { result, unmount } = renderHook(() => useMatrix({ n: 3, tier: 4, layer: 'criteria', initialComparisons: { '0,1': 2 }, onSave }));
       act(() => { click(result.current); unmount(); });
-      expect(onSave.mock.calls).toEqual([['criteria', want]]);
+      expect(onSave.mock.calls).toEqual([['criteria', want, answered]]);
     });
   });
 
@@ -166,7 +166,7 @@ describe('useMatrix', () => {
 
     act(() => { window.dispatchEvent(new Event('pagehide')); });
     expect(mockSave).toHaveBeenCalledTimes(1);
-    expect(mockSave).toHaveBeenCalledWith('criteria', { '0,1': 3 });
+    expect(mockSave).toHaveBeenCalledWith('criteria', { '0,1': 3 }, ['0,1']);
 
     // Confirm the debounce timer was cleared — advance well past the 1500ms window.
     act(() => { vi.advanceTimersByTime(2000); });
@@ -185,7 +185,7 @@ describe('useMatrix', () => {
 
     act(() => { window.dispatchEvent(new Event('beforeunload')); });
     expect(mockSave).toHaveBeenCalledTimes(1);
-    expect(mockSave).toHaveBeenCalledWith('criteria', { '0,1': 5 });
+    expect(mockSave).toHaveBeenCalledWith('criteria', { '0,1': 5 }, ['0,1']);
   });
 
   it('D1: debounce window is 1500ms', () => {
@@ -235,7 +235,7 @@ describe('useMatrix', () => {
     const { result, unmount } = renderHook(() => useMatrix({ n: 3, tier: 1, layer: 'Cost', onSave: mockSave }));
     act(() => { result.current.setComparison(0, 1, 3); });
     unmount();
-    expect(mockSave.mock.calls).toEqual([['Cost', { '0,1': 3 }]]);
+    expect(mockSave.mock.calls).toEqual([['Cost', { '0,1': 3 }, ['0,1']]]);
     act(() => { vi.advanceTimersByTime(2000); });
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
@@ -301,7 +301,7 @@ describe('useMatrix', () => {
 
     // Debounce fires at 1500ms — user's value is committed; timer clears to null
     act(() => { vi.advanceTimersByTime(1500); });
-    expect(mockSave).toHaveBeenCalledWith('criteria', { '0,1': 3 });
+    expect(mockSave).toHaveBeenCalledWith('criteria', { '0,1': 3 }, ['0,1']);
 
     // In production, useAHP.saveComparisons dispatches SET_RESPONSE which gives
     // ComparisonPanel a fresh criteriaMatrix reference on the next render.

@@ -41,8 +41,8 @@ function useListKey(items: StructuredItem[]): number {
  */
 function useLayerMatrix(layer: string, items: StructuredItem[], stored: ComparisonMap | undefined, tier: CompletionTier, ahpState: UseAHPReturn) {
   const onSave = useCallback(
-    (changed: string, comparisons: ComparisonMap) => {
-      ahpState.saveComparisons(changed, comparisons, orderOf(ahpState.structure!));
+    (changed: string, comparisons: ComparisonMap, answered: string[]) => {
+      ahpState.saveComparisons(changed, comparisons, orderOf(ahpState.structure!), answered);
     },
     [ahpState],
   );

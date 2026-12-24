@@ -214,7 +214,7 @@ describe.each(STORES)('what is said beside the scores goes when it need not be t
     await openUnanswered(store);
     let stored = () => {};
     const save = adapter().saveComparisons;
-    const saves = vi.spyOn(adapter(), 'saveComparisons').mockImplementationOnce(async function (this: StorageAdapter, ...what) {
+    const saves = vi.spyOn(adapter(), 'saveComparisons').mockImplementationOnce(async function (this: StorageAdapter, ...what: Parameters<StorageAdapter['saveComparisons']>) {
       await save.apply(this as never, what); // there for the run to read, and not answered yet
       await new Promise<void>((r) => { stored = r; });
     });

@@ -402,8 +402,11 @@ export interface StorageAdapter {
   getResponse(modelId: string, userId: string): Promise<ResponseDoc | null>;
   createResponse(modelId: string, responseDoc: ResponseDoc): Promise<void>;
   updateResponse(modelId: string, userId: string, partial: Partial<ResponseDoc>): Promise<void>;
-  /** `seen` is the order the comparisons were set in: the list on the page then. Without it, the stored list. */
-  saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap, seen?: ItemOrder): Promise<void>;
+  /**
+   * `seen` is the order the comparisons were set in: the list on the page then. Without it, the stored list.
+   * `answered` names those the person has just set, for what a sign-out holds (v0.23.6). All are saved, whatever it says.
+   */
+  saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap, seen?: ItemOrder, answered?: string[]): Promise<void>;
   saveSynthesis(modelId: string, synthesisId: string, docs: Partial<SynthesisBundle>): Promise<void>;
   getSynthesis(modelId: string, synthesisId: string): Promise<SynthesisBundle | null>;
   // Subscription method stays sync-returning — returns the unsubscribe function.
@@ -483,7 +486,7 @@ export interface AHPActions {
   updateModel: (partialMeta: Partial<ModelDoc>) => Promise<void>;
   updateStructure: (newStructure: StructureDoc) => Promise<void>;
   /** `seen` is the order they were set in: the list the matrix was showing (v0.23.4). Without it, the list on the page. */
-  saveComparisons: (layer: string, comparisons: ComparisonMap, seen?: ItemOrder) => Promise<void>;
+  saveComparisons: (layer: string, comparisons: ComparisonMap, seen?: ItemOrder, answered?: string[]) => Promise<void>;
   runSynthesis: () => Promise<void>;
   closeModel: () => void;
   deleteModel: () => Promise<void>;

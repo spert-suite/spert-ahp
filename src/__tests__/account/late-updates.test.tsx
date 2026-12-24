@@ -302,6 +302,111 @@ describe('a comparison that was refused stays held until that pair is answered a
   });
 });
 
+describe('a CHANGE of a stored comparison that was refused stays held until that pair is answered again', () => {
+  const click = async (nth: number, position: number) => {
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: `Set comparison to position ${position}` })[nth]!); });
+  };
+  const save = async (nth: number, position = -4) => { await click(nth, position); await wait(PAUSE); await flush(); };
+  /** The first save of comparisons is unanswered until told, and is then refused. Every pair is stored as 3. */
+  const start = async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openPlan('account', PLAN);
+    const unguarded = Object.getPrototypeOf(FirestoreAdapter.prototype) as FirestoreAdapter; // the save itself: it is registered all the same
+    let refuse!: () => void;
+    const refused = new Promise<void>((_, no) => { refuse = () => no(new Error('refused')); });
+    vi.spyOn(unguarded, 'saveComparisons').mockImplementationOnce(() => refused);
+    await go('Compare');
+    await layer('Cost');
+    return async () => { await act(async () => refuse()); await flush(); };
+  };
+  const kept = async () => {
+    await signOutViaDialog('Keep them in this browser and sign out');
+    const { responses: r, structure } = held()['m1']!;
+    return Object.fromEntries(Object.entries(byName(r['ana']!, structure as never)).filter(([k]) => k.startsWith('Cost: ')));
+  };
+
+  it('another pair stored since, the old answer with it: both are held', async () => {
+    const refuse = await start();
+    await save(1);
+    await refuse();
+    expect(shownByName()).toEqual({ 'A>B': 3, 'A>C': 3, 'B>C': 3 });
+    await save(2);
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 3, 'Cost: A>C': 3, 'Cost: B>C': 5 });
+    expect(await kept()).toEqual({ 'Cost: A>B': 3, 'Cost: A>C': 5, 'Cost: B>C': 5 });
+  });
+
+  it.each([['5 again', -4, 5], ['3, as the page shows it', -2, 3]])('that pair answered then: %s: nothing is left to hold', async (_what, position, value) => {
+    const refuse = await start();
+    await save(1);
+    await refuse();
+    await save(2);
+    await save(1, position);
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>C': value, 'Cost: B>C': 5 });
+    expect(await signOutAsks()).toBeNull();
+    expect(held()).toEqual({});
+  });
+
+  it('another pair clicked before the page has gone back: that save stores the refused one too, and it is still held', async () => {
+    const refuse = await start();
+    await save(1);
+    await click(2, -4);
+    await refuse();
+    await wait(PAUSE);
+    await flush();
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 3, 'Cost: A>C': 5, 'Cost: B>C': 5 });
+    expect(await kept()).toEqual({ 'Cost: A>B': 3, 'Cost: A>C': 5, 'Cost: B>C': 5 });
+  });
+
+  it('two pairs changed in one save: the one answered again goes, the other stays', async () => {
+    const refuse = await start();
+    await click(0, -4);
+    await save(1);
+    await refuse();
+    await save(0, -6);
+    expect(await kept()).toEqual({ 'Cost: A>B': 7, 'Cost: A>C': 5, 'Cost: B>C': 3 });
+  });
+
+  it('a pair changed twice in one save: the last is held', async () => {
+    const refuse = await start();
+    await click(1, -6);
+    await save(1);
+    await refuse();
+    await save(2);
+    expect(await kept()).toEqual({ 'Cost: A>B': 3, 'Cost: A>C': 5, 'Cost: B>C': 5 });
+  });
+
+  it('ben’s list, and one’s own answer on a second device, come in between: the copy has both, and names the right items', async () => {
+    const refuse = await start();
+    await save(1);
+    await refuse();
+    const ids = (labels: string[]) => labels.map((x) => `id-${x}`);
+    const itemOrder = { criteria: ids(['Cost', 'Risk']), alternatives: ids(['C', 'A', 'B', 'D']) };
+    // Stored by the new list: C before A and B, and A over B is 7 now.
+    const own = { ...responses()['ana'], itemOrder, alternativeMatrices: { 'id-Cost': { '0,1': 1 / 3, '0,2': 1 / 3, '1,2': 7 }, 'id-Risk': {} } };
+    await ben({ alternatives: ['C', 'A', 'B', 'D'].map((x) => ({ id: `id-${x}`, label: x, description: '' })), responses: { ...responses(), ana: own } });
+    expect(shownByName()).toEqual({ 'A>C': 3, 'B>C': 3, 'A>B': 7 });
+    await save(1); // C over B
+    expect(storedByName('account', 'm1')).toMatchObject({ 'Cost: A>B': 7, 'Cost: A>C': 3, 'Cost: C>B': 5 });
+    expect(await kept()).toEqual({ 'Cost: A>B': 7, 'Cost: A>C': 5, 'Cost: C>B': 5 });
+  });
+
+  it('saves still on their way at the sign-out, with ben’s changes in between: the copy has all of one’s own', async () => {
+    await openPlan('account', PLAN);
+    await go('Compare');
+    await layer('Cost');
+    fake.writes = 'late';
+    await save(1);
+    await ben({ goal: 'Ben’s' });
+    await save(2);
+    await ben({ alternatives: ['A', 'B', 'C', 'D'].map((x) => ({ id: `id-${x}`, label: x, description: '' })) });
+    await click(0, -6); // in its pause
+    await go('Decision');
+    await typeInto(titleField(), 'Plan 2');
+    expect(await kept()).toEqual({ 'Cost: A>B': 7, 'Cost: A>C': 5, 'Cost: B>C': 5 });
+    expect(held()['m1']!.meta.title).toBe('Plan 2');
+  });
+});
+
 describe('R4: what an update does to an error', () => {
   const run = async () => { await go('Results'); await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Run Synthesis$|^Re-run/ })); }); await flush(); };
   const REFUSED = "Synthesis can't run yet";
