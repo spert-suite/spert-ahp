@@ -88,6 +88,12 @@ describe('AboutPage (FRAME26 pass 3)', () => {
     }
   });
 
+  it('Features name the aggregation AHP has, in William’s words (v0.23.6)', () => {
+    const { about } = renderAbout();
+    const row = [...about.querySelectorAll('li')].find((li) => li.textContent!.includes('Group decision support:'));
+    expect(words(row)).toBe("Group decision support: AIJ aggregation, with Kendall's W concordance and disagreement analytics");
+  });
+
   it('Guides: the help.ts row, verbatim, with Open PDF ↗ to its file in a new tab, then More help', () => {
     const { about } = renderAbout();
     const g = section(about, 'Guides');

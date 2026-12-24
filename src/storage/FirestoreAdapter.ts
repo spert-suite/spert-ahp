@@ -18,6 +18,7 @@ import {
   onSnapshot,
   runTransaction,
   writeBatch,
+  type DocumentSnapshot,
 } from 'firebase/firestore';
 import { getDb } from '../lib/firebase';
 import { callRevokeInvite, callResendInvite, callUpdateInvite } from '../lib/callables';
@@ -25,7 +26,7 @@ import { createResponseDoc } from '../core/models/AHPModel';
 import { orderOf, withAnswers, withOrderBefore } from '../core/answerOrder';
 import { guardModelDoc, roleOf } from './cloudReadGuard';
 import { reportGuardedLoad } from '../lib/cloudLoadNotices';
-import { rememberDecision, trackWrite, type WriteMeta } from '../account/pendingWrites';
+import { hasEditOnItsWay, registerListener, rememberDecision, trackWrite, type WriteIntent, type WriteMeta } from '../account/pendingWrites';
 import { guardWrite } from '../account/session';
 import { LeaveRefusal } from '../lib/leaveDecision';
 import {
@@ -926,15 +927,27 @@ class FirestoreAdapterCore implements StorageAdapter {
   subscribeModel(modelId: string, callback: (data: unknown) => void): () => void {
     if (!getDb()) return () => {};
     rememberDecision(modelId); // open (again): its edits are kept track of, whatever was forgotten before
-    return onSnapshot(
+    // The newest state this tab was given, taken in or not. While a change made here is unanswered it is not taken in
+    // (v0.23.6): it can have been sent before that change, and the page would go back on it. It is once the last one is
+    // answered, whether or not that write ever reached the SDK's queue, which is the only thing that brings an event.
+    let newest: DocumentSnapshot | null = null;
+    const takeIn = () => {
+      // hasPendingWrites: echo prevention — don't fire on our own unflushed writes (GanttApp lesson 14)
+      if (!newest?.exists() || newest.metadata.hasPendingWrites || hasEditOnItsWay(modelId)) return;
+      callback(guarded(modelId, newest.data(), true));
+    };
+    const unregister = registerListener(modelId, takeIn);
+    const stopListening = onSnapshot(
       docRef(modelId),
+      // Without this, nothing is heard when a write is confirmed and no field changed with it: what was skipped meanwhile
+      // was then never shown.
+      { includeMetadataChanges: true },
       (snap) => {
-        // Echo prevention — don't fire on our own unflushed writes (GanttApp lesson 14)
-        if (snap.metadata.hasPendingWrites) return;
-        if (!snap.exists()) return;
-        callback(guarded(modelId, snap.data(), true));
+        newest = snap;
+        takeIn();
       },
       (err) => {
+        newest = null; // the listener has ended: what it last heard is not news any more
         const code = (err as { code?: string }).code ?? 'unknown';
         console.error(
           `[FirestoreAdapter] subscribeModel error for ${modelId}:`,
@@ -957,6 +970,10 @@ class FirestoreAdapterCore implements StorageAdapter {
         }
       },
     );
+    return () => {
+      unregister();
+      stopListening();
+    };
   }
 
   // ─── Pending invitations (suite-wide) ──────────────────────
@@ -1149,10 +1166,13 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
     );
   }
   override updateModel(modelId: string, partialMeta: Partial<ModelDoc>): Promise<void> {
-    return this.w(
-      { kind: 'edit', modelId, apply: (b) => ({ ...b, meta: { ...b.meta, ...partialMeta } }) },
-      () => super.updateModel(modelId, partialMeta),
+    const sets = Object.fromEntries(
+      Object.entries(partialMeta).map(([field, value]): [string, WriteIntent] => [
+        `meta ${field}`,
+        (b) => ({ ...b, meta: { ...b.meta, [field]: value } }),
+      ]),
     );
+    return this.w({ kind: 'edit', modelId, sets }, () => super.updateModel(modelId, partialMeta));
   }
   override deleteModel(modelId: string): Promise<void> {
     return this.w({ kind: 'delete', modelId }, () => super.deleteModel(modelId));
@@ -1165,9 +1185,11 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
       {
         kind: 'edit',
         modelId,
-        // The page's copy from when the change was made has the list and the answers of one moment, so the orders it
-        // gives are right wherever the change ends up.
-        apply: (b) => ({ ...b, structure: structureDoc, responses: withOrderBefore(b.responses, b.structure).responses }),
+        // Both lists are one part: each save writes both. The page's copy from when the change was made has the list and
+        // the answers of one moment, so the orders it gives are right wherever the change ends up.
+        sets: {
+          structure: (b) => ({ ...b, structure: structureDoc, responses: withOrderBefore(b.responses, b.structure).responses }),
+        },
       },
       () => super.updateStructure(modelId, structureDoc),
     );
@@ -1193,9 +1215,12 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
       {
         kind: 'edit',
         modelId,
-        apply: (b) => {
-          const cur = b.responses[userId];
-          return cur ? { ...b, responses: { ...b.responses, [userId]: { ...cur, ...partial } } } : b;
+        // One part, whatever `partial` has: nothing in the app calls this in an account.
+        sets: {
+          [`response ${userId}`]: (b) => {
+            const cur = b.responses[userId];
+            return cur ? { ...b, responses: { ...b.responses, [userId]: { ...cur, ...partial } } } : b;
+          },
         },
       },
       () => super.updateResponse(modelId, userId, partial),
@@ -1207,18 +1232,26 @@ export class FirestoreAdapter extends FirestoreAdapterCore {
     layer: string,
     comparisons: ComparisonMap,
     seen?: ItemOrder,
+    answered = Object.keys(comparisons),
   ): Promise<void> {
-    return this.w(
-      {
-        kind: 'edit',
-        modelId,
-        apply: (b) => {
+    // Each pair the person set is a part of its own, whichever way round its two items stand (v0.23.6). The rest of the
+    // table is stored with them, but is no answer to what was refused before.
+    const ids = layer === 'criteria' ? seen?.criteria : seen?.alternatives;
+    // A file made by hand can hold one id twice: the second is named with its place.
+    const nameOf = (n: string) => (ids?.indexOf(ids[Number(n)]!) === Number(n) ? ids[Number(n)] : `${ids?.[Number(n)]} ${n}`);
+    const sets = Object.fromEntries(
+      answered.map((pair): [string, WriteIntent] => [
+        `answer ${userId} ${layer} ${pair.split(',').map(nameOf).sort().join(' ')}`,
+        (b) => {
           const cur = b.responses[userId];
           if (!cur) return b;
-          const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, comparisons);
+          const next = withAnswers(cur, b.structure, seen ?? orderOf(b.structure), layer, { [pair]: comparisons[pair]! });
           return { ...b, responses: { ...b.responses, [userId]: next } };
         },
-      },
+      ]),
+    );
+    return this.w(
+      { kind: 'edit', modelId, sets },
       () => super.saveComparisons(modelId, userId, layer, comparisons, seen),
     );
   }

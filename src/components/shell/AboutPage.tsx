@@ -103,8 +103,8 @@ export default function AboutPage({ onNavigate }: AboutPageProps) {
               suggestions for inconsistent judgments
             </li>
             <li>
-              <strong>Group decision support:</strong> AIJ and AIP aggregation methods with Kendall's W concordance and
-              disagreement analytics
+              <strong>Group decision support:</strong> AIJ aggregation, with Kendall's W concordance and disagreement
+              analytics
             </li>
             <li>
               <strong>Sensitivity analysis:</strong> Parameter sweep with crossover detection to test how robust your

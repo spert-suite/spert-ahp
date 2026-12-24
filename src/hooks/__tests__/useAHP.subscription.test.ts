@@ -190,6 +190,28 @@ describe('useAHP subscription handler — meta reconstruction', () => {
     });
   });
 
+  it('v0.23.6: an update that brings nothing new changes nothing: the page keeps every object it has, and is not drawn again', async () => {
+    const { adapter, fireSubscription } = buildStubAdapter(makeMeta(), makeStructure());
+    const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(TestProvidersWithAdapter, { adapter, children });
+    let drawn = 0;
+    const { result } = renderHook(() => { drawn++; return useAHP('alice'); }, { wrapper });
+    await act(async () => { await result.current.loadModel('stub-model'); });
+    const alice = { userId: 'alice', status: 'in_progress', criteriaMatrix: { '0,1': 3 }, alternativeMatrices: { c1: { '0,1': 5 } }, cr: {}, lastModifiedAt: 1 };
+    const update = (order: (x: object) => object, goal = 'Goal') => order({
+      ...makeMeta({ goal }), ...makeStructure(), members: { alice: 'owner' }, owner: 'alice', synthesis: null,
+      collaborators: [order({ userId: 'alice', role: 'owner', isVoting: true })], responses: { alice: order(alice) },
+    }) as Record<string, unknown>;
+    const reversed = (x: object) => Object.fromEntries(Object.entries(x).reverse());
+    await act(async () => { fireSubscription(update((x) => x)); });
+    const [before, times] = [result.current, drawn];
+    await act(async () => { fireSubscription(update(reversed)); });
+    expect(drawn).toBe(times);
+    expect(result.current).toBe(before);
+    await act(async () => { fireSubscription(update(reversed, 'Another')); });
+    expect(result.current.model!.goal).toBe('Another');
+    for (const part of ['structure', 'responses', 'storedResponses', 'collaborators', 'membership'] as const) expect(result.current[part], part).toBe(before[part]);
+  });
+
   it('I2: dispatches RESET when spert:access-revoked fires for the open model', async () => {
     const meta = makeMeta();
     const structure = makeStructure();

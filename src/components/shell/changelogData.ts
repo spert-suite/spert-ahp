@@ -13,6 +13,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.23.6',
+    date: '2026-12-24',
+    sections: [
+      {
+        title: 'Fixed',
+        items: [
+          'An earlier comparison of yours no longer comes back when someone else saves a change while yours is being saved. Before, it could reappear on the page, and your next click could save it.',
+          'Someone else\'s change now appears as soon as yours is saved. Before, it sometimes didn\'t appear until something else in the decision changed. One case remains: when two people change the list of factors or alternatives at the same moment, one person\'s change can still be lost.',
+          'If you sign out while changes are still being saved, the copy you can keep in this browser now has all of your changes. Before, one of two quick changes could be missing from it.',
+          '"Save failed" now stays on the Results page until a later save goes through, or you close the decision. Before, in an account, the next update took it away.',
+          'Two sentences now match what AHP does. The Decision page says the tier is locked once decision factors have been compared, and the About page names only AIJ aggregation.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.23.5',
     date: '2026-12-23',
     sections: [

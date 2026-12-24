@@ -402,8 +402,11 @@ export interface StorageAdapter {
   getResponse(modelId: string, userId: string): Promise<ResponseDoc | null>;
   createResponse(modelId: string, responseDoc: ResponseDoc): Promise<void>;
   updateResponse(modelId: string, userId: string, partial: Partial<ResponseDoc>): Promise<void>;
-  /** `seen` is the order the comparisons were set in: the list on the page then. Without it, the stored list. */
-  saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap, seen?: ItemOrder): Promise<void>;
+  /**
+   * `seen` is the order the comparisons were set in: the list on the page then. Without it, the stored list.
+   * `answered` names those the person has just set, for what a sign-out holds (v0.23.6). All are saved, whatever it says.
+   */
+  saveComparisons(modelId: string, userId: string, layer: string, comparisons: ComparisonMap, seen?: ItemOrder, answered?: string[]): Promise<void>;
   saveSynthesis(modelId: string, synthesisId: string, docs: Partial<SynthesisBundle>): Promise<void>;
   getSynthesis(modelId: string, synthesisId: string): Promise<SynthesisBundle | null>;
   // Subscription method stays sync-returning — returns the unsubscribe function.
@@ -462,6 +465,8 @@ export interface AHPState {
   synthesis: SynthesisBundle | null;
   loading: boolean;
   error: string | null;
+  /** v0.23.6: what the run depended on (`runInputs`), when `error` is a refused run's. */
+  refusedOn?: string;
   /**
    * The open decision's `owner` and `members`, from the cloud subscription (v0.21.7). Null in local mode and until
    * the first snapshot. The Leave button is gated on it: it is the `owner` FIELD, not anyone's role, that decides.
@@ -481,7 +486,7 @@ export interface AHPActions {
   updateModel: (partialMeta: Partial<ModelDoc>) => Promise<void>;
   updateStructure: (newStructure: StructureDoc) => Promise<void>;
   /** `seen` is the order they were set in: the list the matrix was showing (v0.23.4). Without it, the list on the page. */
-  saveComparisons: (layer: string, comparisons: ComparisonMap, seen?: ItemOrder) => Promise<void>;
+  saveComparisons: (layer: string, comparisons: ComparisonMap, seen?: ItemOrder, answered?: string[]) => Promise<void>;
   runSynthesis: () => Promise<void>;
   closeModel: () => void;
   deleteModel: () => Promise<void>;
@@ -515,6 +520,8 @@ export interface UseAHPReturn extends AHPState, AHPActions {
 
 export type AHPAction =
   | { type: 'SET_MODEL'; payload: { modelId: string; meta: ModelDoc; structure: StructureDoc } }
+  /** v0.23.6: the open decision as the account now has it, taken in in one step. */
+  | { type: 'TAKE_IN'; payload: Pick<AHPState, 'membership' | 'collaborators' | 'responses' | 'synthesis'> & { model: ModelDoc; structure: StructureDoc } }
   /** v0.23.3 (R2): SET_MODEL for the open decision read again: what the page says about an earlier save stays. */
   | { type: 'REREAD_MODEL'; payload: { modelId: string; meta: ModelDoc; structure: StructureDoc } }
   | { type: 'SET_STRUCTURE'; payload: StructureDoc }
@@ -523,10 +530,10 @@ export type AHPAction =
   | { type: 'SET_RESPONSES'; payload: Record<string, ResponseDoc> }
   | { type: 'SET_SYNTHESIS'; payload: SynthesisBundle }
   | { type: 'SET_LOADING'; payload: boolean }
-  | { type: 'SET_ERROR'; payload: string }
-  | { type: 'CLEAR_ERROR' }
+  | { type: 'SET_ERROR'; payload: string; refusedOn?: string }
+  /** A later save succeeded: an earlier one's failure is over. A refused run's error stays (v0.23.6). */
+  | { type: 'CLEAR_SAVE_ERROR' }
   | { type: 'UPDATE_MODEL'; payload: Partial<ModelDoc> }
-  | { type: 'SET_MEMBERSHIP'; payload: DecisionMembership | null }
   /** v0.23.3 (R1): merged into the page's copy as it is when this is reduced, not as it was when the save began. */
   | { type: 'MERGE_COMPARISONS'; payload: { userId: string; layer: string; comparisons: ComparisonMap; seen?: ItemOrder } }
   /** v0.23.3 (R3): a decision is being opened: any OTHER open decision closes first; the same one stays. */

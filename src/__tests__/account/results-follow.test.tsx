@@ -21,8 +21,7 @@ import { FirestoreAdapter } from '../../storage/FirestoreAdapter';
 import { LocalStorageAdapter } from '../../storage/LocalStorageAdapter';
 import { serializeSynthesisForFirestore } from '../../storage/firestoreSynthesisCodec';
 import { computeSynthesis } from '../../hooks/synthesisPipeline';
-import { createResponseDoc } from '../../core/models/AHPModel';
-import type { ResponseDoc, SynthesisBundle } from '../../types/ahp';
+import type { ResponseDoc, StorageAdapter, SynthesisBundle } from '../../types/ahp';
 
 vi.setConfig({ testTimeout: 30_000 });
 /** The id of older results is made off the page, so a flush waits for every one under way. */
@@ -80,6 +79,18 @@ async function openWithResults(store: Store, named: boolean, plan: Comparable = 
   await publish(store, named);
   await openTile('Plan');
 }
+const OWN = { browser: 'user-local-1', account: 'ana' };
+/** The same, and then the answers go from the decision, before it is opened: a run is refused. They are returned. */
+async function openUnanswered(store: Store): Promise<ResponseDoc> {
+  await seedComparable(store, PLAN);
+  await mountAt(store);
+  await publish(store, true);
+  const adapter = store === 'browser' ? new LocalStorageAdapter() : new FirestoreAdapter('ana');
+  const answers = (await adapter.getResponse('m1', OWN[store]))!;
+  await adapter.updateResponse('m1', OWN[store], { criteriaMatrix: {}, alternativeMatrices: {} });
+  await openTile('Plan');
+  return answers;
+}
 
 describe.each(STORES)('results of a run in this version (%s)', (store) => {
   it('name their items, and follow them when one is dragged: the overall scores, each person’s, and the weights', async () => {
@@ -136,15 +147,13 @@ describe.each(STORES)('results of a run in this version (%s)', (store) => {
   });
 
   it('a refused run says why beside the older results, and the next good one takes it away', async () => {
-    await openWithResults(store, true);
+    const answers = await openUnanswered(store);
     await go('Results');
-    const adapter = store === 'browser' ? LocalStorageAdapter.prototype : FirestoreAdapter.prototype;
-    const answers = vi.spyOn(adapter, 'getResponse').mockImplementation(async (_id: string, uid: string) => createResponseDoc(uid));
     await click('Re-run Synthesis');
     const why = `Synthesis can't run yet: no one has compared "Cost" with "Risk".`;
     expect(body()).toContain(why);
     expect(shown()).toEqual(RESULTS);
-    answers.mockRestore();
+    vi.spyOn(store === 'browser' ? LocalStorageAdapter.prototype : FirestoreAdapter.prototype, 'getResponse').mockResolvedValue(answers);
     await click('Re-run Synthesis');
     expect(body()).not.toContain("Synthesis can't run yet");
     expect(shown()).toEqual(RESULTS);
@@ -174,11 +183,9 @@ describe.each(STORES)('what is said beside the scores goes when it need not be t
   });
 
   it('a refused run, when a comparison has been saved', async () => {
-    await openWithResults(store, true);
-    const answers = vi.spyOn(adapter(), 'getResponse').mockImplementation(async (_id: string, uid: string) => createResponseDoc(uid));
+    await openUnanswered(store);
     await go('Results');
     await click('Re-run Synthesis');
-    answers.mockRestore();
     expect(body()).toContain(CANT);
     await go('Compare');
     await setNow(0);
@@ -204,9 +211,13 @@ describe.each(STORES)('what is said beside the scores goes when it need not be t
 
   it.each(['a save that fails', 'a run that is refused'])('%s while an earlier save is on its way: that save does not take it back', async (what) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await openWithResults(store, true);
+    await openUnanswered(store);
     let stored = () => {};
-    const saves = vi.spyOn(adapter(), 'saveComparisons').mockImplementationOnce(() => new Promise<void>((r) => { stored = r; }));
+    const save = adapter().saveComparisons;
+    const saves = vi.spyOn(adapter(), 'saveComparisons').mockImplementationOnce(async function (this: StorageAdapter, ...what: Parameters<StorageAdapter['saveComparisons']>) {
+      await save.apply(this as never, what); // there for the run to read, and not answered yet
+      await new Promise<void>((r) => { stored = r; });
+    });
     await go('Compare');
     await setNow(0);
     if (what === 'a save that fails') {
@@ -215,7 +226,6 @@ describe.each(STORES)('what is said beside the scores goes when it need not be t
       await setNow(0);
       await go('Results');
     } else {
-      vi.spyOn(adapter(), 'getResponse').mockImplementation(async (_id: string, uid: string) => createResponseDoc(uid));
       await go('Results');
       await click('Re-run Synthesis');
     }

@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { useReducer, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useStorage } from '../contexts/StorageContext';
 import {
   createModelDoc,
@@ -14,13 +14,14 @@ import {
   tryDeserializeSynthesis,
   type FirestoreSynthesis,
 } from '../storage/firestoreSynthesisCodec';
-import { allInListOrder, isOrder, namesNoItem, orderOf, sameOrder, withAnswers, withOrderBefore } from '../core/answerOrder';
+import { allInListOrder, inListOrder, isOrder, namesNoItem, orderOf, sameOrder, withAnswers, withOrderBefore } from '../core/answerOrder';
 import { sameItems } from '../core/resultsOrder';
 import { useShownResults } from './useShownResults';
 import { computeSynthesis } from './synthesisPipeline';
 import { getSynthesisGeneration } from '../lib/synthesisGeneration';
-import { registerOpenDecision } from '../account/pendingWrites';
-import { dismissGuardedLoad } from '../lib/cloudLoadNotices';
+import { hasEditOnItsWay, registerOpenDecision, takeInNewest } from '../account/pendingWrites';
+import { dismissGuardedLoad, openedGuardedLoad } from '../lib/cloudLoadNotices';
+import { keepSame } from '../lib/keepSame';
 import type {
   AHPState,
   AHPAction,
@@ -59,10 +60,37 @@ function membershipOf(d: Record<string, unknown>): DecisionMembership | null {
 /** `action`, applied only while `modelId` is the open decision (v0.23.3, R3). */
 const inDecision = (modelId: string, action: AHPAction): AHPAction => ({ type: 'IN_DECISION', modelId, action });
 
+/** What a run depends on: the items and their names, the tier, who votes, and everyone's answers by item. No times. */
+function runInputs({ structure, model, collaborators, responses }: AHPState): string {
+  if (!structure) return '';
+  const pairs = (m: ComparisonMap | undefined) => Object.entries(m ?? {}).sort(); // stored, the pairs can stand in any order
+  const named = (items: StructureDoc['criteria']) => items.map(({ id, label }) => [id, label]);
+  const answers = collaborators.map(({ userId, isVoting }) => {
+    const r = responses[userId] && inListOrder(responses[userId], structure);
+    return [userId, isVoting, r && [pairs(r.criteriaMatrix), structure.criteria.map((c) => pairs(r.alternativeMatrices[c.id]))]];
+  });
+  return JSON.stringify([named(structure.criteria), named(structure.alternatives), model?.completionTier, answers]);
+}
+
+/** A refused run's error is shown until something the run depended on has changed, by whoever's hand (v0.23.6). */
 function reducer(state: AHPState, action: AHPAction): AHPState {
+  const next = reduce(state, action);
+  if (next === state || next.error === null || next.refusedOn === undefined || next.refusedOn === runInputs(next)) return next;
+  return { ...next, error: null, refusedOn: undefined };
+}
+
+/**
+ * v0.23.3 (R3): the results on the page are the ones the decision publishes, or none. Other results, or none, published
+ * (a run elsewhere, an import over the open decision): the ones shown go, and the published ones follow in the same step
+ * if they can be read. While a run is being stored its id is not yet published, so they stay.
+ */
+const stillPublished = (state: AHPState, { publishedSynthesisId: id }: ModelDoc) =>
+  (id !== null && id === state.model?.publishedSynthesisId ? state.synthesis : null);
+
+function reduce(state: AHPState, action: AHPAction): AHPState {
   switch (action.type) {
     case 'IN_DECISION':
-      return state.modelId === action.modelId ? reducer(state, action.action) : state;
+      return state.modelId === action.modelId ? reduce(state, action.action) : state;
     case 'OPENING':
       return state.modelId === action.payload ? state : initialState;
     case 'MERGE_COMPARISONS': {
@@ -74,15 +102,12 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
     }
     case 'SET_MODEL': {
       const { modelId, meta, structure } = action.payload;
-      // v0.23.3 (R3): the results on the page are the ones the decision publishes, or none. Other results, or none,
-      // published (a run elsewhere, an import over the open decision): the ones shown go, and the published ones follow
-      // in the same step if they can be read. While a run is being stored its id is not yet published, so they stay.
-      const published = meta.publishedSynthesisId;
-      const same = published !== null && published === state.model?.publishedSynthesisId;
-      return { ...state, modelId, model: meta, structure, synthesis: same ? state.synthesis : null, error: null };
+      return { ...state, modelId, model: meta, structure, synthesis: stillPublished(state, meta), error: null };
     }
     case 'REREAD_MODEL':
-      return { ...reducer(state, { type: 'SET_MODEL', payload: action.payload }), error: state.error };
+      return { ...reduce(state, { type: 'SET_MODEL', payload: action.payload }), error: state.error };
+    case 'TAKE_IN':
+      return keepSame(state, { ...state, ...action.payload, synthesis: action.payload.synthesis ?? stillPublished(state, action.payload.model) });
     case 'SET_STRUCTURE': {
       // v0.23.4 (R2): the answers get the list before it in the same step, as the storage gives it to the stored ones.
       const responses = state.structure ? withOrderBefore(state.responses, state.structure).responses : state.responses;
@@ -106,11 +131,9 @@ function reducer(state: AHPState, action: AHPAction): AHPState {
       // A run that starts, or ends well, has no refusal (v0.23.4: Results shows one beside older results too).
       return { ...state, loading: action.payload, error: null };
     case 'SET_ERROR':
-      return { ...state, error: action.payload, loading: false };
-    case 'CLEAR_ERROR':
-      return { ...state, error: null };
-    case 'SET_MEMBERSHIP':
-      return { ...state, membership: action.payload };
+      return { ...state, error: action.payload, refusedOn: action.refusedOn, loading: false };
+    case 'CLEAR_SAVE_ERROR':
+      return state.refusedOn !== undefined || state.error === null ? state : { ...state, error: null };
     case 'UPDATE_MODEL':
       return { ...state, model: state.model ? { ...state.model, ...action.payload } : null };
     case 'RESET':
@@ -169,19 +192,27 @@ async function refusedAsHeld(write: Promise<void>): Promise<boolean> {
 
 export function useAHP(userId: string): UseAHPReturn {
   const { adapter: storage, mode } = useStorage();
-  const [state, dispatch] = useReducer(reducer, initialState);
-  // ACCT26: the decision as this tab last committed it, for holding unsent changes (ACCOUNT-CONTRACT §8.1, §8.3). An
-  // edit still in flight is not lost by the lag: FirestoreAdapter records every write's intent synchronously, and the
-  // snapshot re-applies the unconfirmed ones (account/pendingWrites.ts).
+  const [state, setState] = useState(initialState);
+  // ACCT26: the decision as it is now, for holding unsent changes (ACCOUNT-CONTRACT §8.1, §8.3). Now, not as last drawn
+  // (v0.23.6): a second change made before the first is drawn takes this as its base, and the first can be answered, and
+  // so be no unsent change any more, before the second is.
   const latestRef = useRef<AHPState>(initialState);
+  // As last drawn: a matrix that goes away with its decision saves what waits in it once that decision is closed.
+  const drawnRef = useRef<AHPState>(initialState);
   useEffect(() => {
-    latestRef.current = state;
+    drawnRef.current = state;
   });
+  const dispatch = useCallback((action: AHPAction) => {
+    const next = reducer(latestRef.current, action);
+    if (next === latestRef.current) return;
+    latestRef.current = next;
+    setState(next);
+  }, []);
   useEffect(
     () =>
-      registerOpenDecision(() => {
-        const s = latestRef.current;
-        if (!s.modelId || !s.model || !s.structure) return null;
+      registerOpenDecision((modelId) => {
+        const s = latestRef.current.modelId === modelId ? latestRef.current : drawnRef.current;
+        if (s.modelId !== modelId || !s.model || !s.structure) return null;
         return {
           modelId: s.modelId,
           bundle: {
@@ -201,15 +232,12 @@ export function useAHP(userId: string): UseAHPReturn {
   // v0.23.3 (R3): rises whenever a decision is opened, created or closed, so an opening that was overtaken while it
   // waited for its answer (another tile, the SPERT AHP title, a sign-out) shows nothing when the answer comes.
   const openingRef = useRef(0);
-  // v0.23.4: rises with every failed save and every refused run.
-  const errorsRef = useRef(0);
-  /**
-   * After a list change or a comparison is saved: what a refused run, or an earlier save that failed, said need not be
-   * true any more (v0.23.4). What was said since that save started (`before`) stays.
-   */
+  // v0.23.4: rises with every failed save.
+  const failuresRef = useRef(0);
+  /** After a save succeeds: "Save failed" is over (v0.23.4), unless it was said since that save started (`before`). */
   const takeBackError = useCallback((modelId: string, before: number) => {
-    if (errorsRef.current === before) dispatch(inDecision(modelId, { type: 'CLEAR_ERROR' }));
-  }, []);
+    if (failuresRef.current === before) dispatch(inDecision(modelId, { type: 'CLEAR_SAVE_ERROR' }));
+  }, [dispatch]);
 
   const createModel = useCallback(async (title: string, goal: string): Promise<string> => {
     // v0.23.3 (R3): the open decision closes first, so nothing typed meanwhile goes to it.
@@ -239,7 +267,7 @@ export function useAHP(userId: string): UseAHPReturn {
     });
 
     return modelId;
-  }, [userId, storage]);
+  }, [userId, storage, dispatch]);
 
   const loadModel = useCallback(async (modelId: string, onlyIfOpen = false): Promise<void> => {
     // v0.23.3 (R3): a refresh is for the open decision. One that comes late (an invitation takes seconds to be answered)
@@ -247,12 +275,15 @@ export function useAHP(userId: string): UseAHPReturn {
     if (onlyIfOpen && latestRef.current.modelId !== modelId) return;
     const show = (action: AHPAction) => dispatch(onlyIfOpen ? inDecision(modelId, action) : action);
     leavingIdRef.current = null; // opening a decision (again) ends any earlier Leave's echo window
+    if (!onlyIfOpen) openedGuardedLoad(modelId);
     // v0.23.3 (R3): another open decision closes first; the same one (a refresh) keeps everything.
     const opening = ++openingRef.current;
     dispatch({ type: 'OPENING', payload: modelId });
 
     const data = await readDecision(storage, modelId);
     if (opening !== openingRef.current) return;
+    // It was open already, and a change to it is on its way: what was read may lack it. The listener brings both (v0.23.6).
+    if (latestRef.current.modelId === modelId && hasEditOnItsWay(modelId)) return;
     if (!data) {
       show({ type: 'SET_ERROR', payload: `Model ${modelId} not found` });
       return;
@@ -281,7 +312,8 @@ export function useAHP(userId: string): UseAHPReturn {
       .flatMap(([id, r]) => (id && r ? [[id, r] as const] : []));
     show({ type: 'SET_RESPONSES', payload: Object.fromEntries(found) });
     if (synthesis) show({ type: 'SET_SYNTHESIS', payload: synthesis });
-  }, [userId, storage]);
+    takeInNewest(modelId); // it was open already, and something arrived while its parts were read again (v0.23.6)
+  }, [userId, storage, dispatch]);
 
   // v0.23.3 (R3): a file of several decisions can replace the open one without opening it. In an account the listener
   // brings what is stored now; the browser's storage has none, so it is read again. The event's other sender, a claimed
@@ -309,7 +341,7 @@ export function useAHP(userId: string): UseAHPReturn {
         if (response) dispatch(inDecision(modelId, { type: 'SET_RESPONSE', payload: { userId: response.userId, response } }));
       }
     },
-    [mode, storage],
+    [mode, storage, dispatch],
   );
 
   // After a change is saved, results that were current are marked out of date, in the decision that was changed.
@@ -318,7 +350,7 @@ export function useAHP(userId: string): UseAHPReturn {
       await storage.updateModel(modelId, { synthesisStatus: 'out_of_date' });
       dispatch(inDecision(modelId, { type: 'UPDATE_MODEL', payload: { synthesisStatus: 'out_of_date' } }));
     },
-    [storage],
+    [storage, dispatch],
   );
 
   // v0.23.3 (R2): the page's copy moves in the same step as the save, and before it, so the next change is built on this
@@ -326,19 +358,21 @@ export function useAHP(userId: string): UseAHPReturn {
   const updateModel = useCallback(async (partialMeta: Partial<ModelDoc>): Promise<void> => {
     const { modelId, model, structure } = state;
     if (!modelId || !model || !structure) return;
+    const failuresBefore = failuresRef.current;
     dispatch(inDecision(modelId, { type: 'UPDATE_MODEL', payload: partialMeta }));
     try {
-      await refusedAsHeld(storage.updateModel(modelId, partialMeta));
+      if (await refusedAsHeld(storage.updateModel(modelId, partialMeta))) return;
     } catch (err) {
       await putBackDecision(modelId, { meta: model, structure });
       throw err;
     }
-  }, [state, storage, putBackDecision]);
+    takeBackError(modelId, failuresBefore);
+  }, [state, storage, putBackDecision, takeBackError, dispatch]);
 
   const updateStructure = useCallback(async (newStructure: StructureDoc): Promise<void> => {
     const { modelId, model, structure, responses, synthesis } = state;
     if (!modelId || !model || !structure) return;
-    const errorsBefore = errorsRef.current;
+    const failuresBefore = failuresRef.current;
     dispatch(inDecision(modelId, { type: 'SET_STRUCTURE', payload: newStructure }));
     try {
       if (await refusedAsHeld(storage.updateStructure(modelId, newStructure))) return;
@@ -346,20 +380,20 @@ export function useAHP(userId: string): UseAHPReturn {
       await putBackDecision(modelId, { meta: model, structure }, Object.keys(responses));
       throw err;
     }
-    takeBackError(modelId, errorsBefore);
+    takeBackError(modelId, failuresBefore);
     // v0.23.4 (R4): a new name leaves every score right. So does a new place, when the results name their items; when they
     // don't, it takes away what said that nothing had moved.
     const [before, after] = [orderOf(structure), orderOf(newStructure)];
     const stillRight = isOrder(synthesis?.summary.itemOrder) ? sameItems(before, after) : sameOrder(before, after);
     if (model.synthesisStatus === 'current' && !stillRight) await markOutOfDate(modelId);
-  }, [state, storage, putBackDecision, takeBackError, markOutOfDate]);
+  }, [state, storage, putBackDecision, takeBackError, markOutOfDate, dispatch]);
 
-  const saveComparisons = useCallback(async (layer: string, comparisons: ComparisonMap, seen?: ItemOrder): Promise<void> => {
+  const saveComparisons = useCallback(async (layer: string, comparisons: ComparisonMap, seen?: ItemOrder, answered?: string[]): Promise<void> => {
     const { modelId, structure } = state;
     if (!modelId || !structure) return;
     // v0.23.4: the order they were set in goes with them, whatever the list is when they arrive.
     const order = seen ?? orderOf(structure);
-    const errorsBefore = errorsRef.current;
+    const failuresBefore = failuresRef.current;
 
     // Optimistic local update, merged by the reducer into the page's copy as it is THEN (v0.23.3, R1): two matrices can
     // save in one step, and each used to build the whole response from the same render's copy, so the second dropped the
@@ -368,11 +402,11 @@ export function useAHP(userId: string): UseAHPReturn {
     dispatch(inDecision(modelId, { type: 'MERGE_COMPARISONS', payload: { userId, layer, comparisons, seen: order } }));
 
     try {
-      await storage.saveComparisons(modelId, userId, layer, comparisons, order);
+      await storage.saveComparisons(modelId, userId, layer, comparisons, order, answered);
     } catch (err) {
       // A3: a sign-out race or permission error surfaces here instead of becoming an unhandled rejection. The page's
       // copy goes back to what is stored (v0.23.3, R2): here in local storage, by the listener in an account.
-      errorsRef.current++;
+      failuresRef.current++;
       console.error('saveComparisons failed:', err);
       const stored = mode === 'local' ? await storage.getResponse(modelId, userId) : null;
       if (stored) dispatch(inDecision(modelId, { type: 'SET_RESPONSE', payload: { userId, response: stored } }));
@@ -387,9 +421,9 @@ export function useAHP(userId: string): UseAHPReturn {
       return;
     }
 
-    takeBackError(modelId, errorsBefore);
+    takeBackError(modelId, failuresBefore);
     if (state.model?.synthesisStatus === 'current') await markOutOfDate(modelId);
-  }, [state, userId, storage, mode, takeBackError, markOutOfDate]);
+  }, [state, userId, storage, mode, takeBackError, markOutOfDate, dispatch]);
 
   const runSynthesis = useCallback(async () => {
     const modelId = state.modelId;
@@ -402,6 +436,8 @@ export function useAHP(userId: string): UseAHPReturn {
     // below discard stale results from any sign-out that occurs mid-pipeline.
     const myGen = getSynthesisGeneration();
 
+    const pressedOn = runInputs(latestRef.current);
+
     show({ type: 'SET_LOADING', payload: true });
     show({ type: 'UPDATE_MODEL', payload: { synthesisStatus: 'computing' } });
     await storage.updateModel(modelId, { synthesisStatus: 'computing' });
@@ -410,12 +446,16 @@ export function useAHP(userId: string): UseAHPReturn {
     // status but subsequent gen-checks will prevent further dispatches or writes.
     if (getSynthesisGeneration() !== myGen) return;
 
+    // What the run uses (v0.23.6), so that a refusal is measured on that: the list and the tier it started with, and the
+    // people and their answers as it reads them. The page can change meanwhile, by the very answer it lacked.
+    const used = { ...latestRef.current, structure: state.structure, model: state.model };
     try {
       const { synthesisId, bundle } = await computeSynthesis({
         modelId,
         structure: state.structure,
         model: state.model,
         storage,
+        used,
       });
       if (getSynthesisGeneration() !== myGen) return; // sign-out during computeSynthesis
 
@@ -437,23 +477,25 @@ export function useAHP(userId: string): UseAHPReturn {
     } catch (err) {
       if (getSynthesisGeneration() !== myGen) return;
       await storage.updateModel(modelId, { synthesisStatus: 'out_of_date' });
-      errorsRef.current++;
-      show({ type: 'SET_ERROR', payload: (err as Error).message });
+      // The browser's storage tells no page what another tab stored, so a page that has not changed never equals that.
+      const page = runInputs(latestRef.current);
+      const refusedOn = mode === 'local' && page === pressedOn ? page : runInputs(used);
+      show({ type: 'SET_ERROR', payload: (err as Error).message, refusedOn });
       show({ type: 'UPDATE_MODEL', payload: { synthesisStatus: 'out_of_date' } });
     }
-  }, [state.modelId, state.structure, state.model, storage]);
+  }, [state.modelId, state.structure, state.model, mode, storage, dispatch]);
 
   const closeModel = useCallback(() => {
     openingRef.current++;
     dispatch({ type: 'RESET' });
-  }, []);
+  }, [dispatch]);
 
   const deleteModel = useCallback(async (): Promise<void> => {
     const modelId = state.modelId;
     if (!modelId) return;
     await storage.deleteModel(modelId);
     dispatch(inDecision(modelId, { type: 'RESET' }));
-  }, [state.modelId, storage]);
+  }, [state.modelId, storage, dispatch]);
 
   // Leave a decision (v0.21.7, A-01 C; Scheduler's handleLeave is the reference): the open one by default, or, since
   // v0.21.8, any decision by id, from its dashboard tile. Only the open decision has a subscription to mute and state
@@ -481,7 +523,7 @@ export function useAHP(userId: string): UseAHPReturn {
     }
     dismissGuardedLoad(id);
     if (isOpen) dispatch(inDecision(id, { type: 'RESET' }));
-  }, [state.modelId, storage]);
+  }, [state.modelId, storage, dispatch]);
 
   // Real-time subscription. In local mode this is a no-op. In cloud mode the
   // FirestoreAdapter delivers the monolithic document whenever any field
@@ -490,14 +532,11 @@ export function useAHP(userId: string): UseAHPReturn {
   useEffect(() => {
     const modelId = state.modelId;
     if (!modelId) return;
-    // v0.23.3 (R3): a snapshot that arrives as its decision closes must not open it again, or reach the next one.
-    const show = (action: AHPAction) => dispatch(inDecision(modelId, action));
     const unsub = storage.subscribeModel(modelId, (raw) => {
       if (!raw || typeof raw !== 'object') return;
       const d = raw as Record<string, unknown>;
 
-      // Meta
-      const meta: ModelDoc = {
+      const model: ModelDoc = {
         title: d['title'] as string,
         goal: d['goal'] as string,
         createdBy: d['createdBy'] as string,
@@ -519,28 +558,23 @@ export function useAHP(userId: string): UseAHPReturn {
         alternatives: (d['alternatives'] as StructureDoc['alternatives']) ?? [],
         structureVersion: (d['structureVersion'] as number) ?? 0,
       };
-      show({
-        type: 'SET_MODEL',
-        payload: { modelId, meta, structure },
-      });
-      show({ type: 'SET_MEMBERSHIP', payload: membershipOf(d) });
-
-      // Collaborators
-      const collabs = (d['collaborators'] as CollaboratorDoc[]) ?? [];
-      show({ type: 'SET_COLLABORATORS', payload: collabs });
-
-      // Responses — as stored now: nobody's remains who is not in them (v0.23.3)
-      show({ type: 'SET_RESPONSES', payload: (d['responses'] as Record<string, ResponseDoc>) ?? {} });
-
-      // Synthesis
       const synthesis = d['synthesis'] as FirestoreSynthesis | null;
-      const decoded = synthesis && synthesis.synthesisId === meta.publishedSynthesisId
-        ? tryDeserializeSynthesis(synthesis)
-        : null;
-      if (decoded) show({ type: 'SET_SYNTHESIS', payload: decoded });
+      // v0.23.3 (R3): a snapshot that arrives as its decision closes must not open it again, or reach the next one.
+      dispatch(inDecision(modelId, {
+        type: 'TAKE_IN',
+        payload: {
+          model,
+          structure,
+          membership: membershipOf(d),
+          collaborators: (d['collaborators'] as CollaboratorDoc[]) ?? [],
+          // As stored now: nobody's remains who is not in them (v0.23.3).
+          responses: (d['responses'] as Record<string, ResponseDoc>) ?? {},
+          synthesis: synthesis && synthesis.synthesisId === model.publishedSynthesisId ? tryDeserializeSynthesis(synthesis) : null,
+        },
+      }));
     });
     return unsub;
-  }, [state.modelId, storage]);
+  }, [state.modelId, storage, dispatch]);
 
   // I2: listen for access-revoked events dispatched by FirestoreAdapter when a
   // permission-denied error fires on the snapshot subscription. Reset state so
@@ -563,7 +597,7 @@ export function useAHP(userId: string): UseAHPReturn {
     };
     window.addEventListener('spert:access-revoked', onRevoked);
     return () => window.removeEventListener('spert:access-revoked', onRevoked);
-  }, [state.modelId]);
+  }, [state.modelId, dispatch]);
 
   // The page keeps the answers as stored, and shows them by the positions of the list it has (v0.23.4).
   const { structure, responses: storedResponses } = state;

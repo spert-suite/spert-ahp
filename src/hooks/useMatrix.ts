@@ -23,7 +23,8 @@ interface UseMatrixOptions {
   tier: CompletionTier;
   layer: string;
   initialComparisons?: ComparisonMap;
-  onSave?: (layer: string, comparisons: ComparisonMap) => void;
+  /** `answered`: the pairs the person set since the last save. The others are only carried along. */
+  onSave?: (layer: string, comparisons: ComparisonMap, answered: string[]) => void;
 }
 
 interface UseMatrixReturn {
@@ -68,6 +69,7 @@ export function useMatrix({
    * So `show` is the only way to change the answers, and it always changes both.
    */
   const comparisonsRef = useRef<ComparisonMap>(comparisons);
+  const answeredRef = useRef(new Set<string>());
 
   /**
    * Sends the matrix to be saved. What is sent becomes the content last seen from the prop (v0.23.3, R2): the page's
@@ -77,7 +79,9 @@ export function useMatrix({
   const send = useCallback((saved: ComparisonMap) => {
     debounceTimer.current = null; // before the save: required by A2 debounce guard
     prevInitialRef.current = JSON.stringify(saved);
-    onSaveRef.current?.(layerRef.current, saved);
+    const answered = [...answeredRef.current].filter((pair) => pair in saved);
+    answeredRef.current.clear();
+    onSaveRef.current?.(layerRef.current, saved, answered);
   }, []);
 
   const recompute = useCallback((stored: ComparisonMap) => {
@@ -152,6 +156,7 @@ export function useMatrix({
 
   const setComparison = useCallback((i: number, j: number, value: number) => {
     if (j <= i) throw new Error(`setComparison: j (${j}) must be > i (${i})`);
+    answeredRef.current.add(`${i},${j}`);
     change({ ...comparisonsRef.current, [`${i},${j}`]: value });
   }, [change]);
 
