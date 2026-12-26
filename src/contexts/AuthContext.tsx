@@ -139,18 +139,19 @@ async function writeConsentRecord(user: User): Promise<void> {
 }
 
 /**
- * true: current. false: missing or outdated. A read that fails lets the person through (O8), and so does a read ended by
- * a sign-out (`aborted`). It stores nothing: the caller stores the acceptance, and only while its session is current (C1).
+ * 'current', or 'old': missing or outdated. A read that fails is 'unread': it lets the person through (O8), and so does a
+ * read ended by a sign-out (`aborted`), but it says nothing about what they accepted. It stores nothing: the caller stores
+ * the acceptance, only for 'current', and only while its session is current (C1).
  */
-async function checkReturningUserConsent(user: User): Promise<boolean> {
+async function checkReturningUserConsent(user: User): Promise<'current' | 'old' | 'unread'> {
   const db = getDb();
-  if (!db) return true;
+  if (!db) return 'unread';
   try {
     const snap = await getDoc(doc(db, 'users', user.uid));
-    return snap.exists() && snap.data()['tosVersion'] === TOS_VERSION;
+    return snap.exists() && snap.data()['tosVersion'] === TOS_VERSION ? 'current' : 'old';
   } catch (err) {
     console.error('Failed to check consent record:', (err as { code?: string }).code ?? 'unknown');
-    return true;
+    return 'unread';
   }
 }
 
@@ -318,10 +319,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // K6: only a pending write for the current Terms version passes; an older one is neither a pass nor retried.
       if (pendingAcceptanceWriteFor(u.uid)) return 'pending';
       if (hasAcceptedCurrentTos()) return 'local';
-      const current = await checkReturningUserConsent(u);
+      const record = await checkReturningUserConsent(u);
       if (sessionGeneration() !== gen) return 'ended';
-      if (current) {
-        recordLocalAcceptance();
+      if (record !== 'old') {
+        // O8: a record that could not be read is let through and checked again at the next load, so nothing is stored.
+        if (record === 'current') recordLocalAcceptance();
         return 'read';
       }
       // §8.2: the Terms changed. Held where the session still allows; the notice says so.

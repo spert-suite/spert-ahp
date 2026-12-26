@@ -113,6 +113,37 @@ describe('T16: the Terms version moves to 12-31-2026', () => {
   });
 });
 
+describe('T16: a record that cannot be read says nothing about what the person accepted (O8)', () => {
+  it('they are let in, nothing is stored as accepted, and the next load that can read it asks', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const before = seedRecord(OLD);
+    seedOldSession();
+    fake.offline = true;
+    await load();
+    expect(chip().getAttribute('aria-label')).toMatch(/^Signed in as /);
+    expect(localStorage.getItem(ACCEPTED)).toBe(OLD);
+    expect(recordWrites()).toEqual([]);
+    expect(readDoc('users/ana')).toEqual(before);
+    fake.offline = false;
+    await load();
+    expectAsked();
+    expect(recordWrites()).toEqual([]);
+    expect(readDoc('users/ana')).toEqual(before);
+  });
+
+  it("control: a record that can be read, and holds '12-31-2026', is stored, so the next load passes without reading it", async () => {
+    seedRecord(CURRENT);
+    seedOldSession();
+    await load();
+    expect(localStorage.getItem(ACCEPTED)).toBe(CURRENT);
+    fake.events = [];
+    await load();
+    expectLetIn();
+    // The profile and claim steps never read users/ana, so a read of it here would be the Terms check's.
+    expect(fake.events.filter((e) => e.startsWith('get users/'))).toEqual([]);
+  });
+});
+
 describe('T16: an acceptance still owed to the record counts only for its own person and its own edition', () => {
   const OWED_OLD: [string, string | { uid: string; version: string }][] = [
     ["a note for '10-26-2026' (v0.23.2 to v0.23.6)", { uid: 'ana', version: OLD }],
@@ -129,7 +160,7 @@ describe('T16: an acceptance still owed to the record counts only for its own pe
       expect(readDoc('users/ana')).toEqual(before);
     });
 
-    it(`${name}: a load offline, then one online, does not turn it into an acceptance of '12-31-2026'`, async () => {
+    it(`${name}: a load offline does not turn it into an acceptance of '12-31-2026'; the next load asks`, async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const before = seedRecord(OLD);
       seedOldSession(owed);
@@ -139,6 +170,7 @@ describe('T16: an acceptance still owed to the record counts only for its own pe
       expect(localStorage.getItem(OWED)).toBe(typeof owed === 'string' ? owed : JSON.stringify(owed));
       fake.offline = false;
       await load();
+      expectAsked();
       expect(recordWrites()).toEqual([]);
       expect(readDoc('users/ana')).toEqual(before);
     });

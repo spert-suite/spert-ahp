@@ -5,7 +5,8 @@
 /**
  * A tab open since before v0.23.7, beside one that runs this release: what the changelog's "reload it" is for. Two copies
  * of the sign-in code share one browser: its storage, its Firebase session and the server. The old tab's copy is given
- * v0.23.6's own `consent.ts` (fixtures/terms, byte for byte at f318b8c), the one sign-in file that release differs in.
+ * v0.23.6's own `consent.ts` (fixtures/terms, byte for byte at f318b8c). The one other difference in the sign-in code,
+ * what is stored when the record cannot be read (O8, AuthContext.tsx), plays no part here: every read succeeds.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
