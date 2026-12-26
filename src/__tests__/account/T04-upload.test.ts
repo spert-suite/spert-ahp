@@ -7,7 +7,7 @@
  * project exactly as the rules do (fakeFirestore.test.ts is its control). A retry, a double click and an interrupted move
  * never make two account decisions, and never write to one that existed before the first attempt.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('firebase/firestore', async () => (await import('../fakes/fakeFirestore')).firestoreModule);
 vi.mock('../../lib/firebase', async () => (await import('../fakes/fakeAuth')).firebaseLibModule);
@@ -42,6 +42,7 @@ beforeEach(() => {
   resetAuth();
   emitAuth(makeUser(UID));
 });
+afterEach(() => vi.useRealTimers());
 
 describe('T4: the move', () => {
   it('moves into a NEW account decision; the browser copy stays until Close, then goes (D6, D9, I6)', async () => {
@@ -215,8 +216,12 @@ describe('T4: the move', () => {
   }, 3000);
 
   it('-16: a resumed move builds the same account decision as an interactive move (no falsifier: stated)', async () => {
+    // One moment for both: `lastModifiedAt` is compared below, and two made 1 ms apart differ in it (v0.23.7). The clock
+    // is held only while they are made, not for the two moves.
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
     const a = await seedBrowserDecision('Same', LOCAL);
     const b = await seedBrowserDecision('Same', LOCAL);
+    vi.useRealTimers();
     const cloud = new FirestoreAdapter(UID);
     const out = await moveOne(UID, cloud, cand(a, 'Same'), LOCAL);
     if (out.status !== 'moved') throw new Error('the interactive move did not move');

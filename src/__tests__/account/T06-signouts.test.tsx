@@ -18,7 +18,6 @@ vi.mock('../../lib/callables', async () => (await import('../fakes/fakeCallables
 
 import { emitAuth, chip, flush, freshPage, makeUser, mountApp, openTile, restore, seedAccountDecision, seedAcceptance, seedAdopted, signInInteractive, signOutViaDialog, decisionOrSettingsWrites } from './harness';
 import { fake, readDoc, seedDoc } from '../fakes/fakeFirestore';
-import { TOS_VERSION } from '../../lib/consent';
 import { signedOutAnnouncement, signedOutElsewhereNotice, termsSignOutNotice } from '../../lib/spert-account';
 import { AHP_WORDS } from '../../account/words';
 import { INVITE_SESSION_KEY } from '../../lib/captureInviteTokenFromUrl';
@@ -65,7 +64,7 @@ describe('T6: the kinds of sign-out', () => {
     seedAdopted('cloud');
     seedDoc('users/ana', { tosVersion: '01-01-2020' });
     localStorage.setItem('ahp/acct/hint', '1');
-    localStorage.setItem('ahp/tos-write-pending', 'ana');
+    localStorage.setItem('ahp/tos-write-pending', JSON.stringify({ uid: 'ana', version: '12-31-2026' }));
     mountApp();
     await restore(makeUser('ana'));
     await flush();
@@ -82,7 +81,7 @@ describe('T6: the kinds of sign-out', () => {
     fake.log = [];
     // Ben signed in in another tab, which recorded his acceptance and set its pending write; the record is not written
     // yet. A change of person must keep both (never step 4), or Ben's Terms check would find no record.
-    localStorage.setItem('ahp/tos-write-pending', 'ben');
+    localStorage.setItem('ahp/tos-write-pending', JSON.stringify({ uid: 'ben', version: '12-31-2026' }));
     await act(async () => emitAuth(makeUser('ben')));
     await flush();
     expect(screen.queryByText(ELSEWHERE)).toBeNull();
@@ -184,7 +183,7 @@ describe('T6 (v0.23.2): a pending acceptance write is for one Terms version (K6)
     expect(readDoc('users/ana')?.['tosVersion']).toBe('an-older-version');
   });
 
-  it('a bare uid left by v0.23.0/1 is the version those releases wrote, so today it still passes and is retried', async () => {
+  it('a bare uid left by v0.23.0/1 is the version those releases wrote: since v0.23.7 an old one, no pass and never written', async () => {
     seedAdopted('cloud');
     seedAccountDecision('acct-1', 'Plan', 'ana');
     localStorage.setItem('ahp/acct/hint', '1');
@@ -192,8 +191,8 @@ describe('T6 (v0.23.2): a pending acceptance write is for one Terms version (K6)
     mountApp();
     await restore(makeUser('ana'));
     await flush();
-    expect(chip().getAttribute('aria-label')).toMatch(/^Signed in as /);
-    expect(readDoc('users/ana')?.['tosVersion']).toBe(TOS_VERSION);
+    expect(screen.getByText(TERMS)).toBeTruthy();
+    expect(readDoc('users/ana')).toBeUndefined();
   });
 });
 

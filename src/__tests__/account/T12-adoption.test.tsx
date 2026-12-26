@@ -102,6 +102,9 @@ describe('T12: adoption of every stored state v0.22.0 can leave', () => {
     const fx = FIXTURES.find((f) => f.name.startsWith('F3-'))!;
     load(fx);
     const ids = Object.keys(fx.account).map((p) => p.split('/')[1]!);
+    // The fixture's own acceptance ('10-26-2026') is what v0.22.0 stored, so it stays; since v0.23.7 it is an old
+    // version, and this person gets in by their record, which holds the current one.
+    seedAcceptance('uid-u');
     mountApp();
     await restore(makeUser('uid-u'));
     await flush();
@@ -110,7 +113,7 @@ describe('T12: adoption of every stored state v0.22.0 can leave', () => {
 
     await signOutViaDialog();
     seedAcceptance('uid-w');
-    localStorage.setItem('ahp/tos-accepted-version', '10-26-2026');
+    localStorage.setItem('ahp/tos-accepted-version', '12-31-2026');
     await restore(makeUser('uid-w'));
     await flush();
     expect(Object.keys(localStorage).filter((k) => k.startsWith('ahp/acct/upload/uid-w/'))).toEqual([]);
@@ -124,7 +127,7 @@ describe('T12: adoption of every stored state v0.22.0 can leave', () => {
     load(fx);
     const id = Object.keys(fx.account)[0]!.split('/')[1]!;
     seedAcceptance('uid-u');
-    localStorage.setItem('ahp/tos-accepted-version', '10-26-2026');
+    localStorage.setItem('ahp/tos-accepted-version', '12-31-2026');
     mountApp();
     await restore(makeUser('uid-u'));
     await flush();

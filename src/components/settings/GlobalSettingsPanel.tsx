@@ -101,7 +101,7 @@ export default function GlobalSettingsPanel() {
               value={attribution.identifier}
               disabled={!editable}
               onChange={(e) => handleAttributionChange('identifier', e.target.value)}
-              placeholder="e.g., student ID, email, or team name"
+              placeholder="e.g., team name"
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 rounded-md text-sm focus:ring-blue-500 focus:border-blue-500"
             />
           </div>

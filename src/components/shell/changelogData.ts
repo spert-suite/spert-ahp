@@ -13,6 +13,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.23.7',
+    date: '2026-12-26',
+    sections: [
+      {
+        title: 'Changed',
+        items: [
+          'When you sign in, SPERT® AHP asks you to accept the new Terms of Service and Privacy Policy, effective December 31, 2026. If you\'re already signed in and haven\'t accepted them, it signs you out the next time you open it, so that you can accept them when you sign in again.',
+        ],
+      },
+      {
+        title: 'Notes',
+        items: [
+          'If a SPERT® AHP tab has been open since before this release, reload it.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.23.6',
     date: '2026-12-24',
     sections: [
