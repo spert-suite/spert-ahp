@@ -28,7 +28,7 @@ describe('T15: an account that cannot be reached is never shown as an empty list
     await seedBrowserDecision('Browser decision');
     seedAcceptance('ana');
     localStorage.setItem('ahp/acct/hint', '1');
-    localStorage.setItem('ahp/tos-accepted-version', '10-26-2026');
+    localStorage.setItem('ahp/tos-accepted-version', '12-31-2026');
     fake.offline = true;
     mountApp();
     await restore(makeUser('ana'));

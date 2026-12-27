@@ -50,7 +50,7 @@ describe('T11: the sign-in errors, one hook for both places', () => {
 
   it('the Account dialog shows it', async () => {
     seedAdopted('local');
-    localStorage.setItem('ahp/tos-accepted-version', '10-26-2026');
+    localStorage.setItem('ahp/tos-accepted-version', '12-31-2026');
     mountApp();
     await flush();
     authState.nextPopup = { code: 'auth/popup-blocked' };
@@ -86,7 +86,7 @@ describe('T11: the sign-in errors, one hook for both places', () => {
 
   it('the invitation banner shows it too (until v0.22.0 it swallowed every error)', async () => {
     seedAdopted('local');
-    localStorage.setItem('ahp/tos-accepted-version', '10-26-2026');
+    localStorage.setItem('ahp/tos-accepted-version', '12-31-2026');
     window.history.replaceState({}, '', '/?invite=tok-1');
     mountApp();
     await flush();

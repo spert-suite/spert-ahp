@@ -1,5 +1,17 @@
 # SPERT® AHP — Changelog
 
+## v0.23.7 (December 26, 2026)
+
+### Changed
+- **When you sign in, SPERT® AHP asks you to accept the new Terms of Service and Privacy Policy, effective December 31, 2026.** If you're already signed in and haven't accepted them, it signs you out the next time you open it, so that you can accept them when you sign in again.
+- In Settings, the hint for the export Identifier is now "e.g., team name".
+
+### Fixed
+- If SPERT® AHP can't check which Terms you've accepted, for example because you're offline, it now checks again the next time you open it. Before, it could stop asking in that browser until you signed out.
+
+### Notes
+- If a SPERT® AHP tab has been open since before this release, reload it.
+
 ## v0.23.6 (December 24, 2026)
 
 Fixes for shared decisions, for when someone else's change arrives while yours is still being saved.

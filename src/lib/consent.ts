@@ -5,7 +5,7 @@
 // Lightweight ToS / Privacy Policy consent state for cloud sign-in.
 // Mirrors the pattern used by SPERT-CFD (src/lib/consent.ts).
 
-export const TOS_VERSION = '10-26-2026';
+export const TOS_VERSION = '12-31-2026';
 export const APP_ID = 'spert-ahp';
 export const TOS_URL = 'https://spertsuite.com/TOS.pdf';
 export const PRIVACY_URL = 'https://spertsuite.com/PRIVACY.pdf';
@@ -39,7 +39,10 @@ export function setPendingAcceptanceWrite(uid: string): void {
   localStorage.setItem(LS_TOS_WRITE_PENDING, JSON.stringify({ uid, version: TOS_VERSION }));
 }
 
-/** The only Terms version v0.23.0 and v0.23.1 shipped (consent.ts at 1058136 and a1b9d4d): a bare uid's version. */
+/**
+ * The only Terms version v0.23.0 and v0.23.1 shipped (consent.ts at 1058136 and a1b9d4d): a bare uid's version. It is
+ * history, so it never moves with TOS_VERSION: moved, a note from October would be written as an acceptance of today's.
+ */
 export const LEGACY_PENDING_VERSION = '10-26-2026';
 
 /** The pending write, or null. Anything that is not a `{uid, version}` object is a v0.23.0/1 bare uid. */

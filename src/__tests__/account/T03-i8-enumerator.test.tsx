@@ -122,7 +122,7 @@ describe('T3: no account data stays in the browser (I8)', () => {
   it('a cold boot that settles signed out removes what a closed session left', async () => {
     seedAdopted('cloud');
     localStorage.setItem('ahp/acct/hint', '1');
-    localStorage.setItem('ahp/tos-accepted-version', '10-26-2026');
+    localStorage.setItem('ahp/tos-accepted-version', '12-31-2026');
     mountApp();
     await act(async () => emitAuth(null));
     await flush();
