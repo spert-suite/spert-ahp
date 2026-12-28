@@ -13,6 +13,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.23.8',
+    date: '2026-12-27',
+    sections: [
+      {
+        title: 'Security',
+        items: [
+          '24 known security advisories in these libraries are closed, and none is added. None of the 24 could be triggered in the app in your browser: the affected code is in tools used to build and test SPERT® AHP, or in parts of libraries that the app doesn\'t include.',
+          'One library, es-toolkit, is updated two days early. SPERT® AHP waits 60 days before it takes a new version of a library, and es-toolkit 1.53.1 had been public for 58. The owner approved this for convenience, not urgency: the advisory it closes (GHSA-mc5p-3gj7-h877) is in a function that the app doesn\'t include.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          'React, which draws the app\'s pages, is updated from 19.2.5 to 19.3.1. es-toolkit, which the charts use, is updated from 1.48.1 to 1.53.1.',
+          'Tools used to build and test the app are updated too: Vite 7.3.7, Vitest 4.1.12, fast-uri 3.1.9, qs 6.17.1, undici 7.30.1 and zod 4.6.7. So is protobufjs, to 7.6.6: it comes with Firebase, and the app doesn\'t include it. One tool that nothing used, @testing-library/jest-dom, is removed.',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.23.7',
     date: '2026-12-26',
     sections: [
