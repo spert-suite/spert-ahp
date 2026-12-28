@@ -12,19 +12,20 @@ import { describe, it, expect } from 'vitest';
  * checks: `overrides`, which npm enforces, and `_overrideNotes`, which npm
  * ignores entirely.
  *
- * Why the notes exist: an override records WHAT it pins and never WHY. Both
- * overrides this repo carried before v0.18.28 had silently stopped being
- * security floors, in opposite ways, and both looked correct in the file the
- * whole time:
+ * Why the notes exist: an override records WHAT it pins and never WHY, and it
+ * goes on looking correct in the file after the reason has gone. The version
+ * never moves; the advisory does. Two ways it happened here:
  *
- *   - `protobufjs ^7.6.3` was added at v0.18.3 to clear a then-critical
- *     advisory, and did. A LATER advisory was published with the range
- *     `>=7.5.0 <=7.6.4`, which swallowed the version the floor had settled on.
- *     The version never moved; the advisory did.
- *   - `@grpc/grpc-js ~1.9.16` was added in the same commit for the same reason
- *     and is now inert: `@firebase/firestore` declares `~1.9.0` and 1.9.16 is
- *     the top of that line, so a fresh resolution reaches it with the override
- *     present AND absent.
+ *   - `protobufjs` was pinned to 7.6.5, the only version outside the advisory of
+ *     that day. A LATER advisory covered 7.6.5 too, and the pin then held the
+ *     vulnerable version in place. `fast-uri` and `qs` went the same way.
+ *   - `@grpc/grpc-js ~1.9.16` was a real floor when it was added, and became
+ *     inert: `@firebase/firestore` declares `~1.9.0` itself, so the same version
+ *     was installed with the override present AND absent.
+ *
+ * v0.23.8 removed all six pins. What is left pins a parent, not the vulnerable
+ * package, so its value is nested: `{ parent: { child: version } }`. The note
+ * is kept under the outermost key, which is what these tests compare.
  *
  * JSON admits no comments, so the notes live in a sibling key. That creates the
  * failure this file exists to prevent: a note describing an override that is no
@@ -34,12 +35,15 @@ import { describe, it, expect } from 'vitest';
  * hardcoded `Version 0.18.11` for eight releases.
  *
  * If this fails, fix the data. An override without a note is the dangerous
- * direction: it is how the two above decayed unnoticed.
+ * direction: nothing then says when it has stopped doing its job.
  */
 interface Manifest {
-  overrides?: Record<string, string>;
+  overrides?: Record<string, OverrideValue>;
   _overrideNotes?: Record<string, string>;
 }
+
+/** npm's shape: a version, or a parent whose own dependencies are overridden. */
+type OverrideValue = string | { [name: string]: OverrideValue };
 
 const manifest = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf-8'),
