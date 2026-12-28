@@ -40,7 +40,6 @@ export default function SensitivityChart({ sweep, crossovers, alternatives, crit
             type="number"
             domain={[0, 1]}
             tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`}
-            label={{ value: `Weight of ${criterionName}`, position: 'insideBottom', offset: -5, fontSize: 12 }}
           />
           <YAxis tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`} />
           <Tooltip
@@ -70,6 +69,12 @@ export default function SensitivityChart({ sweep, crossovers, alternatives, crit
           ))}
         </LineChart>
       </ResponsiveContainer>
+      {/* The axis's label (v0.23.9). It is text under the chart, not a recharts label: inside the drawing its lower part was
+          cut off, and a long factor name ran off both sides on a phone. The padding centres it under the plot: the chart's
+          left margin (10) and Y axis (60), and its right margin (30). */}
+      <p className="pl-[70px] pr-[30px] text-center text-xs break-words text-gray-600 dark:text-gray-400">
+        Weight of {criterionName}
+      </p>
     </div>
   );
 }

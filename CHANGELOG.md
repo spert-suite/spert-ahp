@@ -1,5 +1,13 @@
 # SPERT® AHP — Changelog
 
+## v0.23.9 (December 27, 2026)
+
+Two charts on the Results page are easier to read.
+
+### Fixed
+- **The Voter Priority Comparison chart is now readable.** Its scale ran from 0 to 4, while the priorities it shows are never above 100%, so the voters' shapes were tiny. The scale now shows percentages, and ends at the largest priority, rounded up to the next 20%. It can therefore differ from one decision to another.
+- **The label under the sensitivity chart, which names the factor, is no longer cut off.** A long factor name now wraps instead of running off the sides.
+
 ## v0.23.8 (December 27, 2026)
 
 Updates to the libraries SPERT® AHP is built with. Nothing changes in how it looks or works.
