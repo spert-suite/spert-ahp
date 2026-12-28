@@ -1,5 +1,14 @@
 # SPERT® AHP — Changelog
 
+## v0.23.10 (December 28, 2026)
+
+The labels on the voter chart, on the Results page, are readable and complete.
+
+### Fixed
+- **The percentages on the Voter Priority Comparison chart are easy to read.** They were pale grey and turned sideways. They are now upright, in a darker grey (a lighter one in dark mode), beside the line for the first factor.
+- **Factor names around the chart are no longer cut off on a phone.** A name that is too long for one line wraps, and the chart gets slightly smaller if it has to. If the names still don't fit, the chart shows numbers, with the full names listed under it.
+- **With many voters, their names no longer cover the factor name at the bottom of the chart.** The chart gets taller instead.
+
 ## v0.23.9 (December 27, 2026)
 
 Two charts on the Results page are easier to read.
