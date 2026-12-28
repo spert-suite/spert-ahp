@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/react';
 import { cloneElement, isValidElement, type ReactElement } from 'react';
 import type { StructuredItem } from '../../../types/ahp';
@@ -32,7 +32,19 @@ vi.mock('recharts', async (importOriginal) => {
 
 import VoterRadarChart from '../VoterRadarChart';
 
-afterEach(() => cleanup());
+/**
+ * recharts starts an animation once the time given to `requestAnimationFrame`'s callback has passed `performance.now()`.
+ * In a browser that is one clock. In jsdom it is two, 1 to 2 seconds apart (more on a busy machine), and the shapes then
+ * stayed at the centre until `expectReach` gave up. One clock here too (v0.23.10).
+ */
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(performance.now()), 16));
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const criteria: StructuredItem[] = ['Cost', 'Speed', 'Weight', 'Range'].map((label, i) => ({ id: `c${i}`, label, description: '' }));
 
