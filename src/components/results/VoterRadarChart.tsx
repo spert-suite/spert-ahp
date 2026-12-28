@@ -17,6 +17,14 @@ import { voterLabel } from './voterLabel';
 
 const VOTER_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6'];
 
+/**
+ * Where the axis ends: the largest priority, rounded up to the next 20%, so that five ticks are whole percentages.
+ * The 1e-9 keeps a rounding error (0.6000000000000001) from adding another 20%.
+ */
+function axisEnd(largest: number): number {
+  return Math.min(5, Math.max(1, Math.ceil(largest * 5 - 1e-9))) / 5;
+}
+
 interface VoterRadarChartProps {
   criteria: StructuredItem[];
   individualPriorities: Record<string, number[]>;
@@ -41,6 +49,7 @@ export default function VoterRadarChart({ criteria, individualPriorities, profil
     });
     return point;
   });
+  const end = axisEnd(Math.max(...criteria.flatMap((_, i) => voterIds.map((userId) => individualPriorities[userId]?.[i] ?? 0))));
 
   return (
     <div>
@@ -49,7 +58,14 @@ export default function VoterRadarChart({ criteria, individualPriorities, profil
         <RadarChartBase data={data}>
           <PolarGrid />
           <PolarAngleAxis dataKey="criterion" tick={{ fontSize: 11 }} />
-          <PolarRadiusAxis tick={{ fontSize: 10 }} />
+          <PolarRadiusAxis
+            domain={[0, end]}
+            ticks={[0, 1, 2, 3, 4].map((n) => (n * end) / 4)}
+            // Without it recharts rounds the axis's end up to 1, and the outer part of the chart stays empty.
+            allowDecimals
+            tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`}
+            tick={{ fontSize: 10 }}
+          />
           {voterIds.map((userId, i) => (
             <Radar
               key={userId}
